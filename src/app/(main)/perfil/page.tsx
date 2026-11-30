@@ -1,5 +1,6 @@
-import { getPerfilActual } from "@/lib/auth";
+import { getPerfilActual, getPerfilReal } from "@/lib/auth";
 import { CambiarContrasena } from "@/components/perfil/cambiar-contrasena";
+import { CargarCuil } from "@/components/perfil/cargar-cuil";
 import { BackButton } from "@/components/layout/back-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { RolUsuario } from "@/types/database";
@@ -19,9 +20,10 @@ const ROL_ETIQUETA: Record<RolUsuario, string> = {
 /**
  * Mi perfil — 09.09, párrafo 737.
  *
- * Por ahora tiene una sola cosa: cambiar la contraseña. Los demás datos (área,
- * rol, teléfono) los administra Planificación desde Usuarios, así que acá se
- * muestran para que cada uno vea con qué figura, pero no se editan.
+ * Se editan dos cosas: la contraseña y, desde el 30.11, el CUIL (para el paso
+ * a CiDiTuc). Los demás datos (área, rol, teléfono) los administra
+ * Planificación desde Usuarios, así que acá se muestran para que cada uno vea
+ * con qué figura, pero no se editan.
  *
  * También es donde aterriza quien entra con un enlace de recuperación generado
  * desde Usuarios: el enlace lo deja con la sesión abierta y acá se pone la
@@ -37,6 +39,9 @@ export default async function PerfilPage() {
       </div>
     );
   }
+
+  // El CUIL es de la persona, no del área que esté mirando con "ver como".
+  const real = await getPerfilReal();
 
   const unidad = (perfil as { unidad?: { nombre?: string | null } | null }).unidad;
 
@@ -75,6 +80,14 @@ export default async function PerfilPage() {
           de esto está mal, escribiles.
         </p>
       </section>
+
+      {/* 30.11: el aviso "Cargá tu CUIL" de arriba llega acá. */}
+      {/* Sin la migración 067 el perfil no trae `cuil`: no se ofrece todavía. */}
+      {real && "cuil" in real && (
+        <div id="cuil" className="scroll-mt-24">
+          <CargarCuil cuilActual={real.cuil ?? null} />
+        </div>
+      )}
 
       {/* 17.11: "Cambiar contraseña" del menú y de la barra de arriba llegan acá. */}
       <div id="contrasena" className="scroll-mt-24">

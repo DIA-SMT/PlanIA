@@ -71,6 +71,9 @@ export default async function AdminUsuariosPage() {
         <p className="text-sm text-muted mt-1">
           {perfiles.length} {perfiles.length === 1 ? "perfil cargado" : "perfiles cargados"}
           {huerfanos.length > 0 && ` · ${huerfanos.length} sin asignar`}
+          {/* 30.11: cuánto falta para el paso a CiDiTuc (sin la migración 067 no hay columna). */}
+          {perfiles.some((p) => "cuil" in p) &&
+            ` · ${perfiles.filter((p) => p.cuil).length} con CUIL cargado`}
         </p>
       </div>
 

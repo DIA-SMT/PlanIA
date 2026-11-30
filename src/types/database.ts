@@ -167,6 +167,12 @@ export interface PerfilUsuario {
    * mismo rol y el mismo alcance. Usar `unidadesDelPerfil`, que las junta.
    */
   unidades_extra?: string[] | null;
+  /**
+   * CUIL declarado por la persona en Mi perfil, solo dígitos (30.11, migración
+   * 067). Para reconocerla cuando el ingreso pase a CiDiTuc. No es único.
+   */
+  cuil?: string | null;
+  cuil_cargado_at?: string | null;
   activo: boolean;
   /**
    * Ve TODAS las unidades sin importar rol/unidad (solo lectura). No amplía
