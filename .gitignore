@@ -43,3 +43,6 @@ next-env.d.ts
 # Credenciales temporales generadas por scripts de seed (no commitear)
 supabase/import/usuarios-credenciales.csv
 tmp_db.cjs
+
+# Mapeo de usuarios para CiDiTuc: datos personales (correos, CUIL). No commitear.
+/mapeo-usuarios/

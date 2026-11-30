@@ -1,7 +1,47 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { requireRol, getPerfilActual } from "./auth";
 import { getSupabaseAdmin } from "./supabase/admin";
+import { getSupabaseServer } from "./supabase/server";
+import { normalizarCuil } from "./utils";
+
+/**
+ * Cada persona carga su propio CUIL — 30.11, antes de pasar el ingreso a
+ * CiDiTuc (migración 067).
+ *
+ * El usuario no puede actualizar su perfil por RLS (perfil_update_admin), así
+ * que esto escribe con service_role, y por eso está tan acotado:
+ *   - la fila sale de la SESIÓN (auth.getUser), no de lo que mande el cliente,
+ *     ni del "ver como": siempre es la cuenta de quien está sentado;
+ *   - se escribe SOLO `cuil` y `cuil_cargado_at`.
+ * Vacío lo borra.
+ */
+export async function guardarMiCuil(input: { cuil: string }) {
+  const cuil = normalizarCuil(input.cuil);
+  if (!cuil.ok) return { success: false as const, error: cuil.error };
+
+  const sb = await getSupabaseServer();
+  const { data: userData } = await sb.auth.getUser();
+  if (!userData.user) return { success: false as const, error: "No autenticado" };
+
+  const { error } = await getSupabaseAdmin()
+    .from("perfil_usuario")
+    .update({ cuil: cuil.valor, cuil_cargado_at: cuil.valor ? new Date().toISOString() : null })
+    .eq("user_id", userData.user.id)
+    .eq("activo", true);
+  if (error) {
+    // Sin la migración 067 la columna no existe: que se entienda qué falta.
+    if (/cuil/.test(error.message) && /column|schema/i.test(error.message)) {
+      return { success: false as const, error: "Falta habilitar el CUIL en la base (migración 067)." };
+    }
+    return { success: false as const, error: error.message };
+  }
+
+  // El aviso de arriba sale del layout: se refresca todo.
+  revalidatePath("/", "layout");
+  return { success: true as const, cuil: cuil.valor };
+}
 
 /**
  * Genera un enlace de un solo uso para que una persona ponga su contraseña.

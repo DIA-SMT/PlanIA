@@ -837,3 +837,58 @@ export function normalizarTelefono(entrada: string | null | undefined): Telefono
 export function formatTelefono(telefono: string | null | undefined): string {
   return telefono?.trim() || "—";
 }
+
+// -------------------------------------------------------
+// CUIL (30.11)
+// -------------------------------------------------------
+
+export type CuilNormalizado =
+  | { ok: true; valor: string | null }
+  | { ok: false; error: string };
+
+/** Pesos del dígito verificador, sobre los 10 primeros dígitos. */
+const PESOS_CUIL = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+
+/**
+ * Lleva un CUIL escrito a mano a 11 dígitos sin separadores, que es como se
+ * guarda (migración 067). Vacío => null, que es cómo se borra.
+ *
+ * Acepta guiones, puntos y espacios (20-12345678-9, 20.12345678.9). Rebota si
+ * no son 11 dígitos, si el prefijo no es de persona (20, 23, 24, 25, 26, 27:
+ * los 30/33/34 son de empresas) o si el dígito verificador no da. Esto último
+ * frena casi todos los errores de tipeo, que es lo que importa: un CUIL mal
+ * cargado hace que CiDi no encuentre la cuenta.
+ *
+ * La misma regla vive en SQL (`cuil_valido`, 067) como red de seguridad.
+ */
+export function normalizarCuil(entrada: string | null | undefined): CuilNormalizado {
+  const crudo = (entrada ?? "").trim();
+  if (crudo === "") return { ok: true, valor: null };
+
+  const limpio = crudo.replace(/[\s.\-/]/g, "");
+  if (!/^\d+$/.test(limpio)) {
+    return { ok: false, error: "El CUIL lleva solo números (podés escribirlo con o sin guiones)." };
+  }
+  if (limpio.length !== 11) {
+    return {
+      ok: false,
+      error: `El CUIL tiene 11 números y escribiste ${limpio.length}. Ojo: no es el DNI solo.`,
+    };
+  }
+  if (!["20", "23", "24", "25", "26", "27"].includes(limpio.slice(0, 2))) {
+    return { ok: false, error: "Un CUIL de persona empieza con 20, 23, 24, 27 (o 25, 26)." };
+  }
+  const suma = PESOS_CUIL.reduce((s, p, i) => s + p * Number(limpio[i]), 0);
+  const resto = 11 - (suma % 11);
+  const verificador = resto === 11 ? 0 : resto;
+  if (resto === 10 || verificador !== Number(limpio[10])) {
+    return { ok: false, error: "Ese CUIL no es válido: revisá que no falte o sobre un número." };
+  }
+  return { ok: true, valor: limpio };
+}
+
+/** 20123456789 → 20-12345678-9. Sin CUIL, guion largo. */
+export function formatCuil(cuil: string | null | undefined): string {
+  if (!cuil) return "—";
+  return /^\d{11}$/.test(cuil) ? `${cuil.slice(0, 2)}-${cuil.slice(2, 10)}-${cuil.slice(10)}` : cuil;
+}

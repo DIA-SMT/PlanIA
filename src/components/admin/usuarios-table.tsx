@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { actualizarPerfil, desactivarPerfil, eliminarUsuario } from "@/lib/actions";
 import { generarEnlaceRecuperacion } from "@/lib/actions-cuenta";
-import { formatTelefono, normalizarTelefono } from "@/lib/utils";
+import { formatCuil, formatTelefono, normalizarTelefono } from "@/lib/utils";
 import type { PerfilUsuario, UnidadOrganizacional, RolUsuario } from "@/types/database";
 
 const ROLES: { value: RolUsuario; label: string }[] = [
@@ -31,6 +31,11 @@ export function UsuariosTable({ perfiles, unidades, userIdActual }: Props) {
       (a.nombre_corto ?? a.nombre).localeCompare(b.nombre_corto ?? b.nombre)
     );
 
+  // 30.11: el mismo CUIL en dos cuentas es normal si es la misma persona (dos
+  // áreas a cargo). Si los nombres no coinciden, alguien cargó uno ajeno.
+  const cuentasPorCuil = new Map<string, number>();
+  for (const p of perfiles) if (p.cuil) cuentasPorCuil.set(p.cuil, (cuentasPorCuil.get(p.cuil) ?? 0) + 1);
+
   return (
     <div className="rounded-xl border border-border bg-surface overflow-x-auto">
       <table className="w-full text-sm min-w-[780px]">
@@ -55,6 +60,7 @@ export function UsuariosTable({ perfiles, unidades, userIdActual }: Props) {
               onEdit={() => setEditing(p.user_id)}
               onCancel={() => setEditing(null)}
               userIdActual={userIdActual}
+              cuentasMismoCuil={p.cuil ? cuentasPorCuil.get(p.cuil) ?? 1 : 0}
             />
           ))}
         </tbody>
@@ -76,6 +82,7 @@ function UsuarioRow({
   onEdit,
   onCancel,
   userIdActual,
+  cuentasMismoCuil,
 }: {
   perfil: PerfilUsuario;
   unidades: UnidadOrganizacional[];
@@ -85,6 +92,8 @@ function UsuarioRow({
   onCancel: () => void;
   /** user_id del admin logueado: no puede eliminarse a sí mismo. */
   userIdActual: string;
+  /** Cuántas cuentas tienen el mismo CUIL que esta (30.11). */
+  cuentasMismoCuil: number;
 }) {
   const [rol, setRol] = useState<RolUsuario>(perfil.rol);
   const [unidadId, setUnidadId] = useState<string | null>(perfil.unidad_id);
@@ -197,6 +206,20 @@ function UsuarioRow({
       <td className="p-3">
         <p className="text-foreground font-medium">{perfil.nombre ?? "—"}</p>
         <p className="text-xs text-muted">{perfil.email}</p>
+        {/* 30.11: lo carga cada persona en Mi perfil; acá solo se ve. */}
+        {"cuil" in perfil && (
+          <p className={`text-[11px] mt-0.5 tabular-nums ${perfil.cuil ? "text-muted" : "text-muted/60 italic"}`}>
+            {perfil.cuil ? `CUIL ${formatCuil(perfil.cuil)}` : "Sin CUIL"}
+            {cuentasMismoCuil > 1 && (
+              <span
+                className="ml-1.5 text-warning not-italic"
+                title="Otra cuenta tiene el mismo CUIL. Si es la misma persona con dos áreas, está bien; si no, alguien cargó un CUIL ajeno."
+              >
+                · en {cuentasMismoCuil} cuentas
+              </span>
+            )}
+          </p>
+        )}
       </td>
       <td className="p-3">
         {editing ? (

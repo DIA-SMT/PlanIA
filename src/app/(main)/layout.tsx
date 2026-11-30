@@ -1,6 +1,7 @@
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { CartelAlertas } from "@/components/layout/cartel-alertas";
+import { AvisoCuil } from "@/components/layout/aviso-cuil";
 import { getPerfilActual, getPerfilReal } from "@/lib/auth";
 import { puedeVerComo, getVistaElegida } from "@/lib/ver-como";
 import { getUnidades } from "@/lib/queries";
@@ -41,6 +42,16 @@ export default async function MainLayout({ children }: { children: React.ReactNo
       "otra área"
     : null;
 
+  // 30.11: "Cargá tu CUIL" antes del paso a CiDiTuc. Solo a quien va a entrar
+  // con CiDi (coordinadores y admins siguen con usuario y contraseña) y solo si
+  // la columna ya existe: sin la migración 067 el perfil no trae `cuil` y no se
+  // pide algo que todavía no se puede guardar.
+  const pedirCuil =
+    !!real &&
+    "cuil" in real &&
+    !real.cuil &&
+    !["coordinador", "admin_funcional", "admin_tecnico"].includes(real.rol);
+
   return (
     <div className="flex h-full">
       <Sidebar rol={perfil?.rol ?? null} sinPrioritarios={sinPrioritarios} />
@@ -65,6 +76,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
           }
         />
         <main className="flex-1 p-4 lg:p-6 overflow-y-auto">
+          {pedirCuil && <AvisoCuil />}
           <CartelAlertas alertas={alertas} />
           {children}
         </main>
