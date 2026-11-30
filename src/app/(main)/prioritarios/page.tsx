@@ -4,7 +4,7 @@ import { getPerfilActual } from "@/lib/auth";
 import { getPeriodoActivo } from "@/lib/queries";
 import { getAvancePorProyecto } from "@/lib/avance-proyectos";
 import { getTodosLosPrioritarios } from "@/lib/proyectos-prioritarios";
-import { numeroArg } from "@/lib/proyectos-prioritarios-comun";
+import { numeroArg, unidadDeMeta } from "@/lib/proyectos-prioritarios-comun";
 import { promedioDeProyectos, type DistribucionEstados } from "@/lib/utils";
 import { GaugeCumplimiento } from "@/components/ui/gauge-cumplimiento";
 import { EstadoProyectos } from "@/components/dashboard/estado-proyectos";
@@ -79,7 +79,7 @@ export default async function ProyectosPrioritariosVistaPage() {
         pct: conDatos ? (av!.pct ?? 0) : null,
         meta:
           f.meta_anual !== null
-            ? `Meta 2027: ${numeroArg(f.meta_anual)} ${f.unidad_medida ?? ""}`.trim()
+            ? `Meta 2027: ${numeroArg(f.meta_anual)} ${unidadDeMeta(f, f.metas[0])}`.trim()
             : "Sin meta 2027",
       };
     }),

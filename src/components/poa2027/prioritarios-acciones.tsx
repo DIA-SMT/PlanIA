@@ -6,6 +6,7 @@ import {
   crearProyectoPrioritario,
   editarCampoPrioritario,
   editarHistorialPrioritario,
+  editarHistorialIndicadorPrioritario,
   borrarProyectoPrioritario,
 } from "@/lib/actions-proyectos-prioritarios";
 
@@ -221,12 +222,15 @@ export function SelectorPrioritario({
 export function CeldaHistorial({
   id,
   metaId,
+  indicadorId,
   anio,
   valor,
   editable,
 }: {
   id: string;
   metaId: string;
+  /** 26.11: la celda de un indicador; sin esto, la de la meta. */
+  indicadorId?: string;
   anio: number;
   valor: number | null;
   editable: boolean;
@@ -235,12 +239,18 @@ export function CeldaHistorial({
   const inicial = valor === null ? "" : String(valor);
   const [texto, setTexto] = useState(inicial);
   const { correr, error, pendiente } = useGuardar(
-    (t) => editarHistorialPrioritario(id, metaId, anio, t),
+    (t) =>
+      indicadorId
+        ? editarHistorialIndicadorPrioritario(id, metaId, indicadorId, anio, t)
+        : editarHistorialPrioritario(id, metaId, anio, t),
     () => setEditando(false)
   );
+  // 26.11: la tabla lleva un año por columna; "s/d" entra, y la nota de abajo lo explica.
   const mostrar =
     valor === null ? (
-      <span className="text-muted/60 italic">sin datos disponibles</span>
+      <span className="text-muted/60 italic" title="sin datos disponibles">
+        s/d
+      </span>
     ) : (
       valor.toLocaleString("es-AR", { maximumFractionDigits: 2 })
     );
@@ -257,7 +267,7 @@ export function CeldaHistorial({
           setEditando(true);
         }}
         title="Hacé clic para editar"
-        className="inline-flex min-w-28 items-center justify-end gap-1.5 rounded border border-dashed border-primary/40 px-2 py-0.5 cursor-text hover:bg-primary/10 hover:border-primary"
+        className="inline-flex min-w-16 items-center justify-end gap-1.5 rounded border border-dashed border-primary/40 px-2 py-0.5 cursor-text hover:bg-primary/10 hover:border-primary"
       >
         {mostrar}
         <span aria-hidden className="text-[10px] text-primary/70">✎</span>
@@ -277,8 +287,8 @@ export function CeldaHistorial({
         }}
         disabled={pendiente}
         autoFocus
-        placeholder="vacío = sin datos"
-        className="w-28 bg-background border border-primary/40 rounded px-2 py-0.5 text-sm text-right disabled:opacity-50"
+        placeholder="vacío = s/d"
+        className="w-20 bg-background border border-primary/40 rounded px-2 py-0.5 text-sm text-right disabled:opacity-50"
       />
       {error && <span className="block text-[11px] text-danger">{error}</span>}
     </span>
@@ -398,12 +408,16 @@ export function BotonImprimir() {
   );
 }
 
-export function BorrarPrioritario({ id, volverA }: { id: string; volverA: string }) {
+/**
+ * Borrar una ficha. Desde la ficha vuelve a la lista (volverA); desde la lista
+ * (26.11) se queda y la refresca.
+ */
+export function BorrarPrioritario({ id, volverA, nombre }: { id: string; volverA?: string; nombre?: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pendiente, startTransition] = useTransition();
   const borrar = () => {
-    if (!confirm("¿Borrar esta ficha de proyecto prioritario?")) return;
+    if (!confirm(nombre ? `¿Borrar la ficha "${nombre}"?` : "¿Borrar esta ficha de proyecto prioritario?")) return;
     setError(null);
     startTransition(async () => {
       const r = await borrarProyectoPrioritario(id);
@@ -411,7 +425,8 @@ export function BorrarPrioritario({ id, volverA }: { id: string; volverA: string
         setError(r.error ?? "No se pudo borrar");
         return;
       }
-      router.push(volverA);
+      if (volverA) router.push(volverA);
+      else router.refresh();
     });
   };
   return (

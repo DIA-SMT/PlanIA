@@ -11,8 +11,8 @@ import {
   puedeEditarPrioritarios,
   getProyectosDelArea,
 } from "@/lib/proyectos-prioritarios";
-import { numeroArg } from "@/lib/proyectos-prioritarios-comun";
-import { NuevoPrioritario } from "@/components/poa2027/prioritarios-acciones";
+import { numeroArg, unidadDeMeta } from "@/lib/proyectos-prioritarios-comun";
+import { BorrarPrioritario, NuevoPrioritario } from "@/components/poa2027/prioritarios-acciones";
 import { AreasPrioritarias } from "@/components/poa2027/areas-prioritarias";
 import { BackButton } from "@/components/layout/back-button";
 import { BotonInstructivo } from "@/components/poa2027/instructivo";
@@ -157,18 +157,25 @@ export default async function ProyectosPrioritariosPage({
           ) : (
             <ul className="space-y-2">
               {fichas.map((f) => (
-                <li key={f.id}>
-                  <Link
-                    href={`/poa-2027/prioritarios/${f.id}`}
-                    className="block rounded-xl border border-border bg-surface p-4 hover:bg-surface-hover"
-                  >
+                <li
+                  key={f.id}
+                  className="flex items-center gap-3 rounded-xl border border-border bg-surface hover:bg-surface-hover"
+                >
+                  <Link href={`/poa-2027/prioritarios/${f.id}`} className="flex-1 min-w-0 p-4">
                     <p className="text-sm font-bold text-foreground">{f.nombre}</p>
                     <p className="text-[11px] text-muted mt-0.5">
                       {f.meta_anual !== null
-                        ? `Meta ${ANIO_POA}: ${numeroArg(f.meta_anual)} ${f.unidad_medida ?? ""}`
+                        ? `Meta ${ANIO_POA}: ${numeroArg(f.meta_anual)} ${unidadDeMeta(f, f.metas[0])}`
                         : `Sin meta ${ANIO_POA} todavía`}
                     </p>
                   </Link>
+                  {/* 26.11: "no se pueden eliminar fichas prioritarias, habilitar la
+                      opción". Estaba solo adentro de la ficha, al editarla. */}
+                  {editable && (
+                    <div className="pr-4 shrink-0">
+                      <BorrarPrioritario id={f.id} nombre={f.nombre} />
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
