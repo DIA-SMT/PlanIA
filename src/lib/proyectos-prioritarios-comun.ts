@@ -44,6 +44,12 @@ export interface FilaHistorial {
 export interface MetaPrioritario {
   id: string;
   valor: number | null;
+  /**
+   * 26.11: "que la unidad de medida de la línea de base no condicione el
+   * nombre de la meta 2027, porque un mismo proyecto puede tener metas que no
+   * tienen línea de base". Vacía, la meta usa la de la ficha (unidadDeMeta).
+   */
+  unidad: string | null;
   descripcion: string | null;
   /**
    * 05.11: "nos tiene que dejar dividir la meta en totales x indicador. Ahora
@@ -63,6 +69,12 @@ export interface IndicadorPrioritario {
   id: string;
   texto: string;
   total: number | null;
+  /**
+   * 26.11: "varios indicadores, ¿cómo se carga el histórico?". Lo ejecutado
+   * cada año en este indicador. El de la meta sigue aparte: es el que usa el
+   * Plan Rector.
+   */
+  historial: FilaHistorial[];
 }
 
 export interface ProyectoPrioritario {
@@ -151,6 +163,33 @@ export function historialConAcumulado(
     acumulado = acumulado === null || valor === null ? null : acumulado + valor;
     return { anio, valor, acumulado };
   });
+}
+
+/** La unidad de una meta: la suya o, si no tiene, la de la línea de base de la ficha. */
+export function unidadDeMeta(ficha: { unidad_medida: string | null }, meta: { unidad: string | null } | undefined): string {
+  return meta?.unidad?.trim() || ficha.unidad_medida?.trim() || "";
+}
+
+/**
+ * Línea de base - ejecutado — 26.11: "debería ser ejecutada y no relevada,
+ * porque se calcula automático con el portal y el portal tiene ejecuciones, no
+ * relevamientos. Sería la sumatoria del histórico".
+ *
+ * La suma de lo cargado en el historial de la primera meta, que es la que va
+ * con la línea de base, 2023 incluido. Los años sin datos no se cuentan, y se
+ * dice cuáles se sumaron. Sin ningún año cargado, null: vale lo escrito a mano.
+ */
+export function lineaBaseEjecutada(historial: FilaHistorial[]): { total: number; anios: number[] } | null {
+  const cargados = ANIOS_CARGABLES.map((anio) => ({ anio, valor: historial.find((h) => h.anio === anio)?.valor ?? null })).filter(
+    (h): h is { anio: number; valor: number } => h.valor !== null
+  );
+  if (cargados.length === 0) return null;
+  return { total: cargados.reduce((s, h) => s + h.valor, 0), anios: cargados.map((h) => h.anio) };
+}
+
+/** "2023, 2024 y 2026". */
+export function listaAnios(anios: number[]): string {
+  return anios.length <= 1 ? anios.join("") : `${anios.slice(0, -1).join(", ")} y ${anios[anios.length - 1]}`;
 }
 
 /** 04.11: los años de antecedente (2023), con su valor y sin acumulado. */
@@ -326,6 +365,7 @@ export function leerMetas(raw: unknown, historialFicha: FilaHistorial[] = []): M
       return {
         id: String(m.id ?? ""),
         valor: valor !== null && Number.isFinite(valor) ? valor : null,
+        unidad: typeof m.unidad === "string" && m.unidad.trim() ? m.unidad.trim() : null,
         descripcion: typeof m.descripcion === "string" && m.descripcion.trim() ? m.descripcion : null,
         indicadores: Array.isArray(m.indicadores)
           ? (m.indicadores as Record<string, unknown>[])
@@ -336,6 +376,7 @@ export function leerMetas(raw: unknown, historialFicha: FilaHistorial[] = []): M
                   id: String(i.id ?? ""),
                   texto: String(i.texto ?? ""),
                   total: total !== null && Number.isFinite(total) ? total : null,
+                  historial: leerHistorial(i.historial),
                 };
               })
           : [],

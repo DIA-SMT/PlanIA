@@ -15,9 +15,14 @@ import {
   HORIZONTE_PLAN_RECTOR,
   PERIODICIDADES,
   esEnlaceWeb,
-  historialAntecedente,
+  ANIOS_ANTECEDENTE,
+  ANIOS_HISTORIAL,
   historialConAcumulado,
+  lineaBaseEjecutada,
+  listaAnios,
   numeroArg,
+  unidadDeMeta,
+  type FilaHistorial,
 } from "@/lib/proyectos-prioritarios-comun";
 import {
   BorrarPrioritario,
@@ -98,7 +103,9 @@ export default async function FichaPrioritariaPage({
     : null;
 
   const unidad = ficha.unidad_medida?.trim() ?? "";
-  const conUnidad = (n: number | null) => (n === null ? "" : `${numeroArg(n)}${unidad ? ` ${unidad}` : ""}`);
+  const conUnidad = (n: number | null, u: string = unidad) => (n === null ? "" : `${numeroArg(n)}${u ? ` ${u}` : ""}`);
+  // 26.11: la línea de base va con la primera meta, la que proyecta el Plan Rector.
+  const ejecutada = lineaBaseEjecutada(ficha.metas[0]?.historial ?? []);
   const pesos = (n: number | null) => (n === null ? "" : `$${numeroArg(n)}`);
   const volver = `/poa-2027/prioritarios?unidad=${area.id}`;
   const aqui = `/poa-2027/prioritarios/${ficha.id}`;
@@ -227,21 +234,33 @@ export default async function FichaPrioritariaPage({
         <Par>
           {/* 30.10: los rótulos y su explicación, con las palabras del pedido.
               05.11: aceptan texto, además de números. */}
+          {/* 26.11: "debería ser ejecutada y no relevada [...] sería la
+              sumatoria del histórico". Con el historial cargado se calcula
+              sola; sin historial, vale lo que se haya escrito a mano. */}
           <Dato
-            rotulo="Línea de base - relevado"
+            rotulo="Línea de base - ejecutado"
             ayuda={
               editable
-                ? "Cantidad total registrada del indicador. Por ej.: 3.000 unidades relevadas."
+                ? ejecutada
+                  ? "Se calcula sola: la suma del historial de ejecución (punto 3)."
+                  : "Se calcula sola con el historial de ejecución (punto 3). Mientras no esté cargado, se puede escribir acá."
                 : undefined
             }
           >
-            {lineaBase("linea_base_total")}
+            {ejecutada ? (
+              <>
+                {conUnidad(ejecutada.total)}
+                <span className="block text-[11px] text-muted">
+                  Suma del historial: {listaAnios(ejecutada.anios)}
+                </span>
+              </>
+            ) : (
+              lineaBase("linea_base_total")
+            )}
           </Dato>
           <Dato
             rotulo="Línea de base - pendiente"
-            ayuda={
-              editable ? "Cantidad total que falta para llegar a lo relevado. Por ej.: 800 unidades." : undefined
-            }
+            ayuda={editable ? "Cantidad total que falta ejecutar. Por ej.: 800 unidades." : undefined}
           >
             {lineaBase("linea_base_pendiente")}
             {editable && ficha.linea_base_pendiente_texto && ficha.linea_base_pendiente === null && (
@@ -277,82 +296,112 @@ export default async function FichaPrioritariaPage({
             {editable ? "Agregá una meta en el punto 4 para cargar su historial." : SIN_DATOS}
           </p>
         )}
+        {/* 26.11: "varios indicadores, ¿cómo se carga el histórico?". Una tabla
+            por meta con un año por columna: la fila de la meta y, si tiene más
+            de un indicador, una fila por indicador. */}
         {ficha.metas.map((m, i) => {
-          const historial = historialConAcumulado(m.historial);
-          // 04.11: 2023 es opcional; en la vista final sale solo si se cargó.
-          const antecedentes = historialAntecedente(m.historial).filter((h) => editable || h.valor !== null);
+          const u = unidadDeMeta(ficha, m);
           // 13.11: "las metas del historial de ejecución deberían tener también su indicador".
-          const indicadores = m.indicadores.filter((ind) => ind.texto.trim());
+          const nombrados = m.indicadores.filter((ind) => ind.texto.trim());
+          const rotuloMeta =
+            nombrados.length === 1 ? nombrados[0].texto : nombrados.length > 1 ? "Total de la meta" : "Ejecutado";
+          const todas: { clave: string; indicadorId?: string; rotulo: string; historial: FilaHistorial[] }[] = [
+            { clave: m.id, rotulo: u ? `${rotuloMeta} (${u})` : rotuloMeta, historial: m.historial },
+            ...(nombrados.length > 1
+              ? nombrados.map((ind) => ({ clave: ind.id, indicadorId: ind.id, rotulo: ind.texto, historial: ind.historial }))
+              : []),
+          ];
+          // En la vista final, el indicador que no tiene nada cargado no sale.
+          const filas = todas.filter((f) => editable || !f.indicadorId || f.historial.some((h) => h.valor !== null));
+          // 04.11: 2023 es opcional; en la vista final sale solo si se cargó.
+          const con2023 =
+            editable ||
+            filas.some((f) => f.historial.some((h) => ANIOS_ANTECEDENTE.includes(h.anio) && h.valor !== null));
+          const anios = [...(con2023 ? ANIOS_ANTECEDENTE : []), ...ANIOS_HISTORIAL];
           return (
             <div key={m.id} className="space-y-1">
               {ficha.metas.length > 1 && (
                 <p className="text-[11px] text-primary uppercase tracking-wider">
                   Meta {i + 1}
-                  {m.valor !== null && <span className="normal-case"> · {conUnidad(m.valor)}</span>}
+                  {m.valor !== null && <span className="normal-case"> · {conUnidad(m.valor, u)}</span>}
                   {m.descripcion && (
                     <span className="normal-case text-muted"> · {m.descripcion.split("\n")[0]}</span>
                   )}
                 </p>
               )}
-              {indicadores.length > 0 && (
-                <ul className="text-xs text-muted space-y-0.5">
-                  {indicadores.map((ind) => (
-                    <li key={ind.id}>
-                      <span className="text-[11px] uppercase tracking-wider">Indicador:</span>{" "}
-                      <span className="text-foreground/90">{ind.texto}</span>
-                      {ind.total !== null && <span> · {conUnidad(ind.total)}</span>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-[11px] text-muted uppercase tracking-wider border-b border-border">
-                    <th className="text-left font-normal py-1.5">Año</th>
-                    <th className="text-right font-normal py-1.5">Ejecutadas{unidad ? ` (${unidad})` : ""}</th>
-                    <th className="text-right font-normal py-1.5">Acumulado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {antecedentes.map((h) => (
-                    <tr key={h.anio} className="border-b border-border/50">
-                      <td className="py-1.5">
-                        {h.anio}{" "}
-                        <span className="text-[10px] text-muted">
-                          {editable ? "(antecedente, opcional)" : "(antecedente)"}
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-[11px] text-muted uppercase tracking-wider border-b border-border">
+                      <th className="text-left font-normal py-1.5">
+                        {nombrados.length > 1 ? "Indicador" : "Ejecutado por año"}
+                      </th>
+                      {anios.map((a) => (
+                        <th key={a} className="text-right font-normal py-1.5 pl-2">
+                          {a}
+                          {ANIOS_ANTECEDENTE.includes(a) && (
+                            <span className="block text-[9px] normal-case tracking-normal">
+                              {editable ? "antecedente, opcional" : "antecedente"}
+                            </span>
+                          )}
+                        </th>
+                      ))}
+                      <th className="text-right font-normal py-1.5 pl-2">
+                        Acumulado
+                        <span className="block text-[9px] normal-case tracking-normal">
+                          {ANIOS_HISTORIAL[0]} a {ANIOS_HISTORIAL[ANIOS_HISTORIAL.length - 1]}
                         </span>
-                      </td>
-                      <td className="py-1.5 text-right">
-                        <CeldaHistorial id={ficha.id} metaId={m.id} anio={h.anio} valor={h.valor} editable={editable} />
-                      </td>
-                      <td className="py-1.5 text-right text-[11px] text-muted/70">no suma</td>
+                      </th>
                     </tr>
-                  ))}
-                  {historial.map((h) => (
-                    <tr key={h.anio} className="border-b border-border/50">
-                      <td className="py-1.5">{h.anio}</td>
-                      <td className="py-1.5 text-right">
-                        <CeldaHistorial id={ficha.id} metaId={m.id} anio={h.anio} valor={h.valor} editable={editable} />
-                      </td>
-                      <td className="py-1.5 text-right text-muted">
-                        {h.acumulado === null ? "—" : numeroArg(h.acumulado)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {filas.map((f) => {
+                      const conAcumulado = historialConAcumulado(f.historial);
+                      const acumulado = conAcumulado[conAcumulado.length - 1]?.acumulado ?? null;
+                      return (
+                        <tr key={f.clave} className="border-b border-border/50">
+                          <td className={`py-1.5 pr-2 ${f.indicadorId ? "pl-3 text-foreground/90" : "font-semibold"}`}>
+                            {f.rotulo}
+                          </td>
+                          {anios.map((a) => (
+                            <td key={a} className="py-1.5 pl-2 text-right whitespace-nowrap">
+                              <CeldaHistorial
+                                id={ficha.id}
+                                metaId={m.id}
+                                indicadorId={f.indicadorId}
+                                anio={a}
+                                valor={f.historial.find((h) => h.anio === a)?.valor ?? null}
+                                editable={editable}
+                              />
+                            </td>
+                          ))}
+                          <td className="py-1.5 pl-2 text-right text-muted">
+                            {acumulado === null ? "—" : numeroArg(acumulado)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           );
         })}
         {ficha.metas.length > 1 &&
           nota("Cada meta lleva su historial. El de la primera es el que usa el Plan Rector para proyectar el avance.")}
+        {ficha.metas.some((m) => m.indicadores.filter((ind) => ind.texto.trim()).length > 1) &&
+          nota(
+            "Con varios indicadores, cada uno tiene su fila. La fila de la meta es la que suma a la línea de base y la que usa el Plan Rector."
+          )}
         {nota(
           <>
-            Si no hay registros históricos, se informa &ldquo;sin datos disponibles&rdquo;; no equivale a
-            cero. 2023 es anterior a la gestión: se puede cargar como antecedente, pero no suma al
-            acumulado ni a la proyección del Plan Rector, y dejarlo vacío no cambia nada.
+            Si no hay registros históricos, se informa &ldquo;s/d&rdquo; (sin datos disponibles); no
+            equivale a cero. 2023 es anterior a la gestión: se puede cargar como antecedente. No suma
+            al acumulado de la gestión ni a la proyección del Plan Rector, pero sí a la línea de base
+            ejecutada (punto 2).
           </>
         )}
+        {!editable && <p className="text-[11px] text-muted">s/d: sin datos disponibles.</p>}
       </Seccion>
 
       <Seccion numero={4} titulo={`Meta anual POA ${ANIO_POA}`} quien={quien("Director")}>
@@ -368,6 +417,7 @@ export default async function FichaPrioritariaPage({
             : m.indicadores.filter((ind) => ind.texto.trim() || ind.total !== null);
           const totales = m.indicadores.filter((ind) => ind.total !== null);
           const suma = totales.reduce((s, ind) => s + (ind.total ?? 0), 0);
+          const u = unidadDeMeta(ficha, m);
           return (
             <div key={m.id} className="rounded-lg border border-primary/40 bg-primary/5 p-4 space-y-2">
               <div className="flex items-center justify-between gap-3">
@@ -388,12 +438,26 @@ export default async function FichaPrioritariaPage({
                   id={ficha.id}
                   campo="valor"
                   valor={m.valor === null ? "" : String(m.valor)}
-                  mostrar={conUnidad(m.valor)}
+                  mostrar={conUnidad(m.valor, u)}
                   placeholder="Completar la meta"
                   editable={editable}
                   accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "valor")}
                 />
               </p>
+              {/* 26.11: "que la unidad de medida de la línea de base no condicione el
+                  nombre de la meta 2027 [...] debería decir 10 decrementadores". */}
+              {editable && (
+                <Dato rotulo="Unidad de medida de la meta">
+                  <CampoPrioritario
+                    id={ficha.id}
+                    campo="unidad"
+                    valor={m.unidad ?? ""}
+                    placeholder={unidad ? `Igual a la línea de base: ${unidad}` : "Ej.: decrementadores"}
+                    editable
+                    accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "unidad")}
+                  />
+                </Dato>
+              )}
               <Dato rotulo="Descripción de la meta">
                 <CampoPrioritario
                   id={ficha.id}
@@ -434,7 +498,7 @@ export default async function FichaPrioritariaPage({
                           id={ficha.id}
                           campo="total"
                           valor={ind.total === null ? "" : String(ind.total)}
-                          mostrar={conUnidad(ind.total)}
+                          mostrar={conUnidad(ind.total, u)}
                           placeholder="Sin total"
                           editable={editable}
                           accion={editarTotalIndicadorPrioritario.bind(null, ficha.id, m.id, ind.id)}
@@ -452,9 +516,9 @@ export default async function FichaPrioritariaPage({
                 </ul>
                 {totales.length > 1 && (
                   <p className="text-xs text-muted mt-1.5 text-right">
-                    Suma de los indicadores: <span className="text-foreground font-semibold">{conUnidad(suma)}</span>
+                    Suma de los indicadores: <span className="text-foreground font-semibold">{conUnidad(suma, u)}</span>
                     {editable && m.valor !== null && suma !== m.valor && (
-                      <span className="text-warning"> · no coincide con la meta ({conUnidad(m.valor)})</span>
+                      <span className="text-warning"> · no coincide con la meta ({conUnidad(m.valor, u)})</span>
                     )}
                   </p>
                 )}
@@ -482,7 +546,7 @@ export default async function FichaPrioritariaPage({
           nota("La primera meta es la que usa el Plan Rector para proyectar el avance del proyecto.")}
         {editable &&
           nota(
-            "Cada indicador puede llevar su total planificado para el año, en la unidad de medida de la ficha. Si la meta se divide entre los indicadores, la suma tiene que dar la meta."
+            "Cada meta usa la unidad de medida de la línea de base, salvo que se le ponga otra (por ejemplo, si no tiene línea de base). Cada indicador puede llevar su total planificado para el año, en la unidad de la meta; si la meta se divide entre los indicadores, la suma tiene que dar la meta."
           )}
         <div className="flex items-start gap-4 rounded-lg bg-background/50 p-3">
           <div className="flex-1 min-w-0 space-y-1">

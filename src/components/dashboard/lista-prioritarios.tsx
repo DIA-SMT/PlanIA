@@ -49,18 +49,20 @@ export function ListaPrioritarios({ areas, anio }: { areas: AreaPrioritarios[]; 
   const [area, setArea] = useState("");
   const [estado, setEstado] = useState<"todos" | EstadoPrioritario>("todos");
 
-  const q = sinTildes(busqueda.trim());
-  const filtrando = !!q || !!area || estado !== "todos";
+  // 26.11: "que no tenga que ser el nombre exacto sino que al ir poniendo
+  // palabras vaya tirando opciones". Cada palabra, completa o a medias, en
+  // cualquier orden, en el nombre del proyecto, el del POA o el del área.
+  const palabras = sinTildes(busqueda.trim()).split(/\s+/).filter(Boolean);
+  const coincide = (texto: string) => palabras.every((p) => texto.includes(p));
+  const filtrando = palabras.length > 0 || !!area || estado !== "todos";
 
   const visibles = areas
     .filter((a) => !area || a.id === area)
     .map((a) => {
-      // Si el área coincide con la búsqueda, van todos sus proyectos.
-      const porArea = !!q && sinTildes(a.nombre).includes(q);
       const fichas = a.fichas.filter(
         (f) =>
           (estado === "todos" || f.estado === estado) &&
-          (!q || porArea || sinTildes(`${f.nombre} ${f.proyecto ?? ""}`).includes(q))
+          coincide(sinTildes(`${a.nombre} ${f.nombre} ${f.proyecto ?? ""}`))
       );
       return { ...a, fichas };
     })
@@ -74,9 +76,9 @@ export function ListaPrioritarios({ areas, anio }: { areas: AreaPrioritarios[]; 
           type="search"
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar proyecto o área..."
+          placeholder="Buscar por palabras: proyecto o área..."
           aria-label="Buscar proyecto o área"
-          className="text-sm bg-surface border border-border rounded-lg px-3 py-1.5 text-foreground placeholder:text-muted/50 focus:outline-none focus:border-primary/50 w-64"
+          className="text-sm bg-surface border border-border rounded-lg px-3 py-1.5 text-foreground placeholder:text-muted/50 focus:outline-none focus:border-primary/50 w-full sm:w-96"
         />
         <select
           value={area}

@@ -17,6 +17,7 @@ import {
   leerNumero,
   type CampoPrioritario,
   type FilaHistorial,
+  type IndicadorPrioritario,
   type MetaPrioritario,
 } from "./proyectos-prioritarios-comun";
 
@@ -71,6 +72,15 @@ async function proyectoDelArea(proyectoId: string, unidadId: string): Promise<bo
   return !!data;
 }
 
+function indicadorNuevo(): IndicadorPrioritario {
+  return { id: crypto.randomUUID(), texto: "", total: null, historial: [] };
+}
+
+/** 04.11: una meta vacía, con un indicador vacío, para que la ficha muestre dónde va cada cosa. */
+function metaNueva(): MetaPrioritario {
+  return { id: crypto.randomUUID(), valor: null, unidad: null, descripcion: null, indicadores: [indicadorNuevo()], historial: [] };
+}
+
 /** Genera una ficha nueva: el director pone el nombre y, si corresponde, el proyecto del 2026. */
 export async function crearProyectoPrioritario(
   unidadId: string,
@@ -94,9 +104,7 @@ export async function crearProyectoPrioritario(
       nombre: nombre.trim(),
       proyecto_id: proyectoId,
       historial: ANIOS_HISTORIAL.map((anio) => ({ anio, valor: null })),
-      // 04.11: arranca con una meta vacía, con un indicador vacío, para que la
-      // ficha muestre dónde va cada cosa.
-      metas: [{ id: crypto.randomUUID(), valor: null, descripcion: null, indicadores: [{ id: crypto.randomUUID(), texto: "", total: null }], historial: [] }],
+      metas: [metaNueva()],
       created_by: auth.user?.id ?? null,
     })
     .select("id")
@@ -180,25 +188,57 @@ export async function editarHistorialPrioritario(
   anio: number,
   valor: string
 ): Promise<Resultado> {
-  if (!ANIOS_CARGABLES.includes(anio)) return { success: false, error: "Ese año no va en el historial" };
-  // 27.11: "123 cuadras" vale 123: la unidad ya está en el encabezado.
-  const n = leerNumero(valor.trim().replace(/^([\d.,]+)\s*[^\d.,\s][\s\S]*$/, "$1"));
-  if (n === "invalido") return { success: false, error: "Escribí solo la cantidad, por ejemplo 123" };
+  const n = leerAnioHistorial(anio, valor);
+  if (typeof n === "string") return { success: false, error: n };
   return cambiarMetas(id, (metas) => {
     if (!metas.some((m) => m.id === metaId)) return "No se encontró la meta";
+    return metas.map((m) => (m.id !== metaId ? m : { ...m, historial: conAnio(m.historial, anio, n) }));
+  });
+}
+
+/**
+ * 26.11: "varios indicadores, ¿cómo se carga el histórico?". Lo ejecutado en
+ * un año en un indicador de la meta. No cambia el historial de la meta.
+ */
+export async function editarHistorialIndicadorPrioritario(
+  id: string,
+  metaId: string,
+  indicadorId: string,
+  anio: number,
+  valor: string
+): Promise<Resultado> {
+  const n = leerAnioHistorial(anio, valor);
+  if (typeof n === "string") return { success: false, error: n };
+  return cambiarMetas(id, (metas) => {
+    const meta = metas.find((m) => m.id === metaId);
+    if (!meta?.indicadores.some((i) => i.id === indicadorId)) return "No se encontró el indicador";
     return metas.map((m) =>
       m.id !== metaId
         ? m
         : {
             ...m,
-            // 04.11: con 2023, que es opcional.
-            historial: ANIOS_CARGABLES.map((a) => ({
-              anio: a,
-              valor: a === anio ? n : m.historial.find((h) => h.anio === a)?.valor ?? null,
-            })),
+            indicadores: m.indicadores.map((i) =>
+              i.id !== indicadorId ? i : { ...i, historial: conAnio(i.historial, anio, n) }
+            ),
           }
     );
   });
+}
+
+/** Lo escrito en una celda del historial: la cantidad, null si es "sin datos", o el error. */
+function leerAnioHistorial(anio: number, valor: string): number | null | string {
+  if (!ANIOS_CARGABLES.includes(anio)) return "Ese año no va en el historial";
+  // 27.11: "123 cuadras" vale 123: la unidad ya está en el encabezado.
+  const n = leerNumero(valor.trim().replace(/^([\d.,]+)\s*[^\d.,\s][\s\S]*$/, "$1"));
+  return n === "invalido" ? "Escribí solo la cantidad, por ejemplo 123" : n;
+}
+
+/** El historial con un año cambiado. 04.11: con 2023, que es opcional. */
+function conAnio(historial: FilaHistorial[], anio: number, valor: number | null): FilaHistorial[] {
+  return ANIOS_CARGABLES.map((a) => ({
+    anio: a,
+    valor: a === anio ? valor : historial.find((h) => h.anio === a)?.valor ?? null,
+  }));
 }
 
 /** Borrado lógico: se puede recuperar desde la base si fue un error. */
@@ -263,7 +303,7 @@ async function cambiarMetas(
 export async function agregarMetaPrioritario(id: string): Promise<Resultado> {
   return cambiarMetas(id, (metas) => [
     ...metas,
-    { id: crypto.randomUUID(), valor: null, descripcion: null, indicadores: [{ id: crypto.randomUUID(), texto: "", total: null }], historial: [] },
+    metaNueva(),
   ]);
 }
 
@@ -271,14 +311,16 @@ export async function borrarMetaPrioritario(id: string, metaId: string): Promise
   return cambiarMetas(id, (metas) => metas.filter((m) => m.id !== metaId));
 }
 
-/** campo: "valor" (la cantidad comprometida) o "descripcion". */
+/** campo: "valor" (la cantidad comprometida), "unidad" (26.11) o "descripcion". */
 export async function editarMetaPrioritario(
   id: string,
   metaId: string,
   campo: string,
   valor: string
 ): Promise<Resultado> {
-  if (campo !== "valor" && campo !== "descripcion") return { success: false, error: "Campo desconocido" };
+  if (campo !== "valor" && campo !== "unidad" && campo !== "descripcion") {
+    return { success: false, error: "Campo desconocido" };
+  }
   let numero: number | null = null;
   if (campo === "valor") {
     const n = leerNumero(valor.trim());
@@ -292,7 +334,7 @@ export async function editarMetaPrioritario(
         ? m
         : campo === "valor"
           ? { ...m, valor: numero }
-          : { ...m, descripcion: valor.trim() || null }
+          : { ...m, [campo]: valor.trim() || null }
     );
   });
 }
@@ -301,7 +343,7 @@ export async function agregarIndicadorPrioritario(id: string, metaId: string): P
   return cambiarMetas(id, (metas) => {
     if (!metas.some((m) => m.id === metaId)) return "No se encontró la meta";
     return metas.map((m) =>
-      m.id === metaId ? { ...m, indicadores: [...m.indicadores, { id: crypto.randomUUID(), texto: "", total: null }] } : m
+      m.id === metaId ? { ...m, indicadores: [...m.indicadores, indicadorNuevo()] } : m
     );
   });
 }
