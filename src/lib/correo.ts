@@ -143,15 +143,8 @@ export async function enviarCorreoAVarios(input: Mensaje): Promise<ResultadoCorr
   return enviarPorResend(clave, de, destinos, input);
 }
 
-async function enviarPorSmtp(
-  smtp: NonNullable<ReturnType<typeof configSmtp>>,
-  de: string,
-  destinos: string[],
-  input: Mensaje
-): Promise<ResultadoCorreo> {
-  const responderA = process.env.CORREO_RESPONDER_A?.trim() || undefined;
-
-  const transporte = nodemailer.createTransport({
+function crearTransporte(smtp: NonNullable<ReturnType<typeof configSmtp>>) {
+  return nodemailer.createTransport({
     host: smtp.host,
     port: smtp.puerto,
     secure: smtp.seguro,
@@ -165,6 +158,90 @@ async function enviarPorSmtp(
     greetingTimeout: 10_000,
     socketTimeout: 20_000,
   });
+}
+
+/**
+ * La casilla con la que se manda por SMTP, para leer sus rebotes por IMAP.
+ * null si el correo sale por Resend o no está configurado.
+ */
+export function casillaSmtp(): { usuario: string; password: string; host: string } | null {
+  const smtp = configSmtp();
+  return smtp ? { usuario: smtp.usuario, password: smtp.password, host: smtp.host } : null;
+}
+
+export interface MensajeIndividual {
+  para: string;
+  asunto: string;
+  texto: string;
+}
+
+export interface ResultadoIndividual {
+  para: string;
+  ok: boolean;
+  /** El Message-ID con el que salió (solo SMTP): el aviso de rebote lo trae. */
+  messageId?: string;
+  error?: string;
+}
+
+/**
+ * Manda mensajes distintos a destinatarios distintos y dice qué pasó con CADA
+ * UNO. Es lo que usa el informe por correo, que guarda a quién le llegó.
+ * Nunca tira.
+ */
+export async function enviarMensajesIndividuales(
+  mensajes: MensajeIndividual[]
+): Promise<{ configurado: boolean; resultados: ResultadoIndividual[] }> {
+  const smtp = configSmtp();
+  if (smtp) {
+    const de = remitente(smtp.usuario)!;
+    const responderA = process.env.CORREO_RESPONDER_A?.trim() || undefined;
+    const transporte = crearTransporte(smtp);
+    const resultados: ResultadoIndividual[] = [];
+    const cola = [...mensajes];
+    const trabajador = async () => {
+      for (let m = cola.shift(); m; m = cola.shift()) {
+        try {
+          const info = await transporte.sendMail({
+            from: de,
+            to: m.para,
+            replyTo: responderA,
+            subject: m.asunto,
+            text: m.texto,
+          });
+          resultados.push({ para: m.para, ok: true, messageId: info.messageId });
+        } catch (e) {
+          resultados.push({ para: m.para, ok: false, error: e instanceof Error ? e.message : String(e) });
+        }
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: EN_PARALELO }, trabajador));
+    } finally {
+      transporte.close();
+    }
+    return { configurado: true, resultados };
+  }
+
+  const clave = process.env.RESEND_API_KEY;
+  const de = remitente(null);
+  if (!clave || !de) return { configurado: false, resultados: [] };
+  // Resend de a uno: el lote no dice cuál de los mensajes falló.
+  const resultados: ResultadoIndividual[] = [];
+  for (const m of mensajes) {
+    const r = await enviarPorResend(clave, de, [m.para], { para: [m.para], asunto: m.asunto, texto: m.texto });
+    resultados.push(r.errores[0] ? { para: m.para, ok: false, error: r.errores[0] } : { para: m.para, ok: true });
+  }
+  return { configurado: true, resultados };
+}
+
+async function enviarPorSmtp(
+  smtp: NonNullable<ReturnType<typeof configSmtp>>,
+  de: string,
+  destinos: string[],
+  input: Mensaje
+): Promise<ResultadoCorreo> {
+  const responderA = process.env.CORREO_RESPONDER_A?.trim() || undefined;
+  const transporte = crearTransporte(smtp);
 
   const errores: string[] = [];
   let enviados = 0;
