@@ -12,6 +12,7 @@
     "@anthropic-ai/sdk": "^0.88.0",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.103.0",
+    "imapflow": "2.12.1",
     "leaflet": "^1.9.4",
     "next": "16.2.3",
     "nodemailer": "^10.0.10",
