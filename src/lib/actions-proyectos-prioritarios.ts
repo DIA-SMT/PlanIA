@@ -86,6 +86,8 @@ function metaNueva(): MetaPrioritario {
     indicadores: [indicadorNuevo()],
     historial: [],
     estatico: false,
+    lineaBase: null,
+    enlacePortal: null,
   };
 }
 
@@ -344,18 +346,25 @@ export async function borrarMetaPrioritario(id: string, metaId: string): Promise
   return cambiarMetas(id, (metas) => metas.filter((m) => m.id !== metaId));
 }
 
-/** campo: "valor" (la cantidad comprometida), "unidad" (26.11) o "descripcion". */
+/**
+ * campo: "valor" (la cantidad comprometida), "unidad" (26.11), "descripcion",
+ * "lineaBase" o "enlacePortal" (02.12).
+ */
 export async function editarMetaPrioritario(
   id: string,
   metaId: string,
   campo: string,
   valor: string
 ): Promise<Resultado> {
-  if (campo !== "valor" && campo !== "unidad" && campo !== "descripcion") {
-    return { success: false, error: "Campo desconocido" };
+  const campos = ["valor", "unidad", "descripcion", "lineaBase", "enlacePortal"];
+  if (!campos.includes(campo)) return { success: false, error: "Campo desconocido" };
+  let texto = valor.trim();
+  if (campo === "enlacePortal" && texto) {
+    if (!/^https?:\/\//i.test(texto)) texto = `https://${texto}`;
+    if (!esEnlaceWeb(texto)) return { success: false, error: "Pegá el enlace completo, por ej.: https://..." };
   }
   let numero: number | null = null;
-  if (campo === "valor") {
+  if (campo === "valor" || campo === "lineaBase") {
     const n = leerNumero(valor.trim());
     if (n === "invalido") return { success: false, error: "Escribí un número, sin letras" };
     numero = n;
@@ -365,9 +374,9 @@ export async function editarMetaPrioritario(
     return metas.map((m) =>
       m.id !== metaId
         ? m
-        : campo === "valor"
-          ? { ...m, valor: numero }
-          : { ...m, [campo]: valor.trim() || null }
+        : campo === "valor" || campo === "lineaBase"
+          ? { ...m, [campo]: numero }
+          : { ...m, [campo]: texto || null }
     );
   });
 }

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import QRCode from "qrcode";
 import { getPerfilActual } from "@/lib/auth";
 import { ANIO_POA } from "@/lib/poa-2027";
 import {
@@ -15,21 +14,15 @@ import {
   HORIZONTE_PLAN_RECTOR,
   PERIODICIDADES,
   esEnlaceWeb,
-  ANIOS_ANTECEDENTE,
-  ANIOS_HISTORIAL,
-  acumuladoHistorial,
-  lineaBaseEjecutada,
-  listaAnios,
+  lineaBaseDeMeta,
   numeroArg,
   unidadDeMeta,
-  type FilaHistorial,
 } from "@/lib/proyectos-prioritarios-comun";
 import {
   BorrarPrioritario,
   BotonAccion,
   BotonImprimir,
   CampoPrioritario,
-  CeldaHistorial,
   SIN_DATOS,
   SelectorPrioritario,
 } from "@/components/poa2027/prioritarios-acciones";
@@ -39,7 +32,6 @@ import {
   agregarMetaPrioritario,
   borrarIndicadorPrioritario,
   borrarMetaPrioritario,
-  cambiarEstaticoPrioritario,
   editarIndicadorPrioritario,
   editarMetaPrioritario,
   editarTotalIndicadorPrioritario,
@@ -61,9 +53,12 @@ export const revalidate = 0;
  * edita. El ámbito y el eje salen del proyecto de la POA 2026 que se elige en la
  * ficha; 05.11: si no hay o no está imputado, se eligen acá.
  *
- * El historial de ejecución, que el modelo pide "enlazar con el portal de
- * datos si existen esos datos", lo carga por ahora el director: PlanIA no está
- * conectado al portal.
+ * 02.12 (Planificación con la gerencia): "eliminar el historial de ejecución
+ * (porque eso no tiene que ver con nosotros, lo pasado es de la gerencia)". Se
+ * van Diagnóstico y línea de base (2) e Historial de ejecución (3): la línea de
+ * base va en cada meta, con un enlace al Portal de Datos para ver su historial.
+ * Meta anual pasa a ser el punto 2, Presupuesto el 3 y Seguimiento el 4. Lo
+ * cargado en esos puntos se conserva en la base.
  *
  * 05.11: "si lo abro, se ve de nuevo el editable. [...] PlanIA debería emitir
  * una vista final solamente con lo que se cargó, y lo que no se cargó poner no
@@ -99,14 +94,8 @@ export default async function FichaPrioritariaPage({
   ]);
   const proyecto = proyectos.find((p) => p.id === ficha.proyecto_id) ?? null;
 
-  const qr = esEnlaceWeb(ficha.enlace_territorial)
-    ? await QRCode.toString(ficha.enlace_territorial!, { type: "svg", margin: 1, width: 112 })
-    : null;
-
   const unidad = ficha.unidad_medida?.trim() ?? "";
   const conUnidad = (n: number | null, u: string = unidad) => (n === null ? "" : `${numeroArg(n)}${u ? ` ${u}` : ""}`);
-  // 26.11: la línea de base va con la primera meta, la que proyecta el Plan Rector.
-  const ejecutada = lineaBaseEjecutada(ficha.metas[0]?.historial ?? [], ficha.metas[0]?.estatico ?? false);
   const pesos = (n: number | null) => (n === null ? "" : `$${numeroArg(n)}`);
   const volver = `/poa-2027/prioritarios?unidad=${area.id}`;
   const aqui = `/poa-2027/prioritarios/${ficha.id}`;
@@ -227,266 +216,7 @@ export default async function FichaPrioritariaPage({
         )}
       </Seccion>
 
-      <Seccion numero={2} titulo="Diagnóstico y línea de base" quien={quien("Director")}>
-        <Dato rotulo="Diagnóstico">{campo("diagnostico", ficha.diagnostico, { largo: true })}</Dato>
-        <Dato rotulo="Unidad de medida">
-          {campo("unidad_medida", ficha.unidad_medida, { placeholder: "Ej.: calles, luminarias, árboles" })}
-        </Dato>
-        <Par>
-          {/* 30.10: los rótulos y su explicación, con las palabras del pedido.
-              05.11: aceptan texto, además de números. */}
-          {/* 26.11: "debería ser ejecutada y no relevada [...] sería la
-              sumatoria del histórico". Con el historial cargado se calcula
-              sola; sin historial, vale lo que se haya escrito a mano. */}
-          <Dato
-            rotulo="Línea de base - ejecutado"
-            ayuda={
-              editable
-                ? ejecutada
-                  ? ejecutada.ultimo
-                    ? "Se calcula sola: la meta es estática, así que es el último valor del historial (punto 3)."
-                    : "Se calcula sola: la suma del historial de ejecución (punto 3)."
-                  : "Se calcula sola con el historial de ejecución (punto 3). Mientras no esté cargado, se puede escribir acá."
-                : undefined
-            }
-          >
-            {ejecutada ? (
-              <>
-                {conUnidad(ejecutada.total)}
-                <span className="block text-[11px] text-muted">
-                  {ejecutada.ultimo ? "Último valor del historial" : "Suma del historial"}:{" "}
-                  {listaAnios(ejecutada.anios)}
-                </span>
-              </>
-            ) : (
-              lineaBase("linea_base_total")
-            )}
-          </Dato>
-          <Dato
-            rotulo="Línea de base - pendiente"
-            ayuda={editable ? "Cantidad total que falta ejecutar. Por ej.: 800 unidades." : undefined}
-          >
-            {lineaBase("linea_base_pendiente")}
-            {editable && ficha.linea_base_pendiente_texto && ficha.linea_base_pendiente === null && (
-              <span className="block text-[11px] text-warning mt-0.5">
-                No empieza con una cantidad: el Plan Rector no puede proyectar el avance.
-              </span>
-            )}
-          </Dato>
-        </Par>
-        {nota(
-          <>
-            Las líneas de base son opcionales: si no hay ese dato, se dejan vacías. Se pueden escribir
-            con palabras; para que el Plan Rector proyecte el avance, la pendiente tiene que empezar
-            con la cantidad (&ldquo;800 cuadras sin pavimentar&rdquo;).
-          </>
-        )}
-        <Par>
-          <Dato rotulo="Año de referencia">{campo("linea_base_anio", ficha.linea_base_anio, { placeholder: "Ej.: 2024" })}</Dato>
-          <Dato rotulo="Fuente">{campo("linea_base_fuente", ficha.linea_base_fuente, { placeholder: "Ej.: Portal de Datos" })}</Dato>
-        </Par>
-        {/* 05.11: "Agregar Observaciones debajo de la línea de base". */}
-        <Dato rotulo="Observaciones">
-          {campo("linea_base_observaciones", ficha.linea_base_observaciones, { largo: true, placeholder: "Opcional" })}
-        </Dato>
-      </Seccion>
-
-      <Seccion numero={3} titulo="Historial de ejecución" quien={quien("Director · Portal de Datos, si existen esos datos")}>
-        {/* 12.11: "necesitamos que cada meta pueda vincularse con un histórico", y
-            "los proyectos pueden tener más de una meta [...] ¿cómo resolveríamos el
-            tema de la vista del historial?". Una tabla por meta, en el orden del punto 4. */}
-        {ficha.metas.length === 0 && (
-          <p className="text-xs text-muted italic">
-            {editable ? "Agregá una meta en el punto 4 para cargar su historial." : SIN_DATOS}
-          </p>
-        )}
-        {/* 26.11: "varios indicadores, ¿cómo se carga el histórico?". Una tabla
-            por meta con un año por columna: la fila de la meta y, si tiene más
-            de un indicador, una fila por indicador. */}
-        {ficha.metas.map((m, i) => {
-          const u = unidadDeMeta(ficha, m);
-          // 13.11: "las metas del historial de ejecución deberían tener también su indicador".
-          const nombrados = m.indicadores.filter((ind) => ind.texto.trim());
-          const rotuloMeta =
-            nombrados.length === 1 ? nombrados[0].texto : nombrados.length > 1 ? "Total de la meta" : "Ejecutado";
-          type Fila = {
-            clave: string;
-            /** La fila de un indicador; sin esto, la de la meta. */
-            indicadorId?: string;
-            /** 02.12: el indicador cuyo nombre se edita en esta fila. */
-            nombreDe?: string;
-            rotulo: string;
-            historial: FilaHistorial[];
-            estatico: boolean;
-          };
-          const todas: Fila[] = [
-            {
-              clave: m.id,
-              // Con un solo indicador, la fila de la meta lleva su nombre, y se edita ahí.
-              nombreDe: nombrados.length === 1 ? nombrados[0].id : undefined,
-              rotulo: rotuloMeta,
-              historial: m.historial,
-              estatico: m.estatico,
-            },
-            ...(nombrados.length > 1
-              ? nombrados.map((ind) => ({
-                  clave: ind.id,
-                  indicadorId: ind.id,
-                  nombreDe: ind.id,
-                  rotulo: ind.texto,
-                  historial: ind.historial,
-                  estatico: ind.estatico,
-                }))
-              : []),
-          ];
-          // En la vista final, el indicador que no tiene nada cargado no sale.
-          const filas = todas.filter((f) => editable || !f.indicadorId || f.historial.some((h) => h.valor !== null));
-          // 04.11: 2023 es opcional; en la vista final sale solo si se cargó.
-          const con2023 =
-            editable ||
-            filas.some((f) => f.historial.some((h) => ANIOS_ANTECEDENTE.includes(h.anio) && h.valor !== null));
-          const anios = [...(con2023 ? ANIOS_ANTECEDENTE : []), ...ANIOS_HISTORIAL];
-          return (
-            <div key={m.id} className="space-y-1">
-              {ficha.metas.length > 1 && (
-                <p className="text-[11px] text-primary uppercase tracking-wider">
-                  Meta {i + 1}
-                  {m.valor !== null && <span className="normal-case"> · {conUnidad(m.valor, u)}</span>}
-                  {m.descripcion && (
-                    <span className="normal-case text-muted"> · {m.descripcion.split("\n")[0]}</span>
-                  )}
-                </p>
-              )}
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-[11px] text-muted uppercase tracking-wider border-b border-border">
-                      <th className="text-left font-normal py-1.5">
-                        {nombrados.length > 1 ? "Indicador" : "Ejecutado por año"}
-                      </th>
-                      {anios.map((a) => (
-                        <th key={a} className="text-right font-normal py-1.5 pl-2">
-                          {a}
-                          {ANIOS_ANTECEDENTE.includes(a) && (
-                            <span className="block text-[9px] normal-case tracking-normal">
-                              {editable ? "antecedente, opcional" : "antecedente"}
-                            </span>
-                          )}
-                        </th>
-                      ))}
-                      <th className="text-right font-normal py-1.5 pl-2">
-                        Acumulado
-                        <span className="block text-[9px] normal-case tracking-normal">
-                          {ANIOS_HISTORIAL[0]} a {ANIOS_HISTORIAL[ANIOS_HISTORIAL.length - 1]}
-                        </span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filas.map((f) => {
-                      const acumulado = acumuladoHistorial(f.historial, f.estatico);
-                      const unidadFila = !f.indicadorId && u ? ` (${u})` : "";
-                      return (
-                        <tr key={f.clave} className="border-b border-border/50">
-                          <td className={`py-1.5 pr-2 ${f.indicadorId ? "pl-3 text-foreground/90" : "font-semibold"}`}>
-                            {/* 02.12: "poder editar y/o eliminar los nombres de los
-                                indicadores", también desde el historial. */}
-                            {editable && f.nombreDe ? (
-                              <span className="flex items-start gap-1.5">
-                                <span className="flex-1 min-w-0">
-                                  <CampoPrioritario
-                                    id={ficha.id}
-                                    campo="indicador"
-                                    valor={f.rotulo}
-                                    placeholder="Nombre del indicador"
-                                    editable
-                                    accion={editarIndicadorPrioritario.bind(null, ficha.id, m.id, f.nombreDe)}
-                                  />
-                                  {unidadFila}
-                                </span>
-                                <BotonAccion
-                                  accion={borrarIndicadorPrioritario.bind(null, ficha.id, m.id, f.nombreDe)}
-                                  texto="✕"
-                                  confirmar={`¿Borrar el indicador "${f.rotulo}" y su historial?`}
-                                  peligro
-                                />
-                              </span>
-                            ) : (
-                              <>
-                                {f.rotulo}
-                                {unidadFila}
-                              </>
-                            )}
-                          </td>
-                          {anios.map((a) => (
-                            <td key={a} className="py-1.5 pl-2 text-right whitespace-nowrap">
-                              <CeldaHistorial
-                                id={ficha.id}
-                                metaId={m.id}
-                                indicadorId={f.indicadorId}
-                                anio={a}
-                                valor={f.historial.find((h) => h.anio === a)?.valor ?? null}
-                                editable={editable}
-                              />
-                            </td>
-                          ))}
-                          <td className="py-1.5 pl-2 text-right text-muted whitespace-nowrap">
-                            {acumulado.valor === null ? "—" : numeroArg(acumulado.valor)}
-                            {f.estatico && (
-                              <span className="block text-[9px] text-muted/80">
-                                {acumulado.anio ? `estático · valor ${acumulado.anio}` : "estático, no suma"}
-                              </span>
-                            )}
-                            {editable && (
-                              <span className="block mt-0.5">
-                                <BotonAccion
-                                  accion={cambiarEstaticoPrioritario.bind(
-                                    null,
-                                    ficha.id,
-                                    m.id,
-                                    f.indicadorId ?? null,
-                                    !f.estatico
-                                  )}
-                                  texto={f.estatico ? "Volver a sumar" : "Es estático"}
-                                />
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          );
-        })}
-        {ficha.metas.length > 1 &&
-          nota("Cada meta lleva su historial. El de la primera es el que usa el Plan Rector para proyectar el avance.")}
-        {ficha.metas.some((m) => m.indicadores.filter((ind) => ind.texto.trim()).length > 1) &&
-          nota(
-            "Con varios indicadores, cada uno tiene su fila. La fila de la meta es la que suma a la línea de base y la que usa el Plan Rector."
-          )}
-        {nota(
-          <>
-            &ldquo;Es estático&rdquo; es para los indicadores que miden cuánto hay y no cuánto se hizo
-            en el año (por ejemplo, puntos fijos instalados): no se suman, y el acumulado es el último
-            valor cargado. Si la fila de la meta es estática, la línea de base y el Plan Rector usan
-            también ese último valor.
-          </>
-        )}
-        {nota(
-          <>
-            Si no hay registros históricos, se informa &ldquo;s/d&rdquo; (sin datos disponibles); no
-            equivale a cero. 2023 es anterior a la gestión: se puede cargar como antecedente. No suma
-            al acumulado de la gestión ni a la proyección del Plan Rector, pero sí a la línea de base
-            ejecutada (punto 2).
-          </>
-        )}
-        {!editable && <p className="text-[11px] text-muted">s/d: sin datos disponibles.</p>}
-      </Seccion>
-
-      <Seccion numero={4} titulo={`Meta anual POA ${ANIO_POA}`} quien={quien("Director")}>
+      <Seccion numero={2} titulo={`Meta anual POA ${ANIO_POA}`} quien={quien("Director")}>
         {/* 04.11: "se debe poder cargar más de un indicador x meta y más de una
             meta x proyecto". La primera es la que proyecta el Plan Rector. */}
         {ficha.metas.length === 0 && (
@@ -500,6 +230,7 @@ export default async function FichaPrioritariaPage({
           const totales = m.indicadores.filter((ind) => ind.total !== null);
           const suma = totales.reduce((s, ind) => s + (ind.total ?? 0), 0);
           const u = unidadDeMeta(ficha, m);
+          const base = lineaBaseDeMeta(m, i === 0 ? ficha : undefined);
           return (
             <div key={m.id} className="rounded-lg border border-primary/40 bg-primary/5 p-4 space-y-2">
               <div className="flex items-center justify-between gap-3">
@@ -526,21 +257,30 @@ export default async function FichaPrioritariaPage({
                   accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "valor")}
                 />
               </p>
-              {/* 26.11: "que la unidad de medida de la línea de base no condicione el
-                  nombre de la meta 2027 [...] debería decir 10 decrementadores". */}
-              {editable && (
-                <Dato rotulo="Unidad de medida de la meta">
-                  <CampoPrioritario
-                    id={ficha.id}
-                    campo="unidad"
-                    valor={m.unidad ?? ""}
-                    placeholder={unidad ? `Igual a la línea de base: ${unidad}` : "Ej.: decrementadores"}
-                    editable
-                    accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "unidad")}
-                  />
-                </Dato>
-              )}
-              <Dato rotulo="Descripción de la meta">
+              {/* 02.12: "debajo de 200 pacientes iría la línea de base (es el
+                  acumulado que tiene la gerencia sobre ese mismo indicador. Si no
+                  puede ser automático, lo podemos cargar nosotros) y donde dice
+                  descripción de la meta sería descripción y objetivo de la meta.
+                  Luego sigue la unidad de medida y el indicador." */}
+              <Dato
+                rotulo="Línea de base"
+                ayuda={
+                  editable
+                    ? "Lo ejecutado acumulado por la gerencia en este indicador, en la unidad de la meta."
+                    : undefined
+                }
+              >
+                <CampoPrioritario
+                  id={ficha.id}
+                  campo="lineaBase"
+                  valor={base === null ? "" : String(base)}
+                  mostrar={conUnidad(base, u)}
+                  placeholder="Opcional"
+                  editable={editable}
+                  accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "lineaBase")}
+                />
+              </Dato>
+              <Dato rotulo="Descripción y objetivo de la meta">
                 <CampoPrioritario
                   id={ficha.id}
                   campo="descripcion"
@@ -551,6 +291,41 @@ export default async function FichaPrioritariaPage({
                   accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "descripcion")}
                 />
               </Dato>
+              {esEnlaceWeb(m.enlacePortal) && (
+                <a
+                  href={m.enlacePortal!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block text-sm text-primary hover:underline"
+                >
+                  Para ver el historial de tu línea de base ejecutada, hacé click aquí para ir al Portal de
+                  Datos ↗
+                </a>
+              )}
+              {editable && (
+                <Dato rotulo="Enlace al Portal de Datos" ayuda="El indicador en el Portal, con su historial.">
+                  <CampoPrioritario
+                    id={ficha.id}
+                    campo="enlacePortal"
+                    valor={m.enlacePortal ?? ""}
+                    placeholder="Pegar el enlace"
+                    editable
+                    accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "enlacePortal")}
+                  />
+                </Dato>
+              )}
+              {editable && (
+                <Dato rotulo="Unidad de medida de la meta">
+                  <CampoPrioritario
+                    id={ficha.id}
+                    campo="unidad"
+                    valor={m.unidad ?? ""}
+                    placeholder={unidad ? `Si queda vacía: ${unidad}` : "Ej.: pacientes"}
+                    editable
+                    accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "unidad")}
+                  />
+                </Dato>
+              )}
               <div>
                 {/* 05.11: "nos tiene que dejar dividir la meta en totales x
                     indicador. Ahora solo deja poner el nombre del indicador". */}
@@ -628,49 +403,35 @@ export default async function FichaPrioritariaPage({
           nota("La primera meta es la que usa el Plan Rector para proyectar el avance del proyecto.")}
         {editable &&
           nota(
-            "Cada meta usa la unidad de medida de la línea de base, salvo que se le ponga otra (por ejemplo, si no tiene línea de base). Cada indicador puede llevar su total planificado para el año, en la unidad de la meta; si la meta se divide entre los indicadores, la suma tiene que dar la meta."
+            "Cada indicador puede llevar su total planificado para el año, en la unidad de la meta; si la meta se divide entre los indicadores, la suma tiene que dar la meta."
           )}
-        <div className="flex items-start gap-4 rounded-lg bg-background/50 p-3">
-          <div className="flex-1 min-w-0 space-y-1">
-            <p className="text-[11px] text-muted uppercase tracking-wider">Detalle territorial de la meta</p>
-            {editable && <p className="text-xs text-muted">Listado o mapa de lo alcanzado por la intervención.</p>}
-            <div className="text-sm break-all">
-              {campo("enlace_territorial", ficha.enlace_territorial, {
-                placeholder: "Pegar el enlace al listado o mapa",
-                mostrar: ficha.enlace_territorial,
-              })}
-            </div>
-            {esEnlaceWeb(ficha.enlace_territorial) && (
-              <a
-                href={ficha.enlace_territorial!}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="no-imprimir text-xs text-primary hover:underline"
-              >
-                Abrir enlace ↗
-              </a>
+        {/* 02.12: el Plan Rector proyecta con lo pendiente al 2030 y la línea
+            de base de la primera meta. Ya no sale en la ficha: queda para cargarlo. */}
+        {editable && (
+          <Dato
+            rotulo={`Pendiente al ${HORIZONTE_PLAN_RECTOR} · solo para el Plan Rector`}
+            ayuda="Cantidad total que falta ejecutar, por ej.: 800 unidades. No sale en la ficha: el Plan Rector lo usa con la línea de base de la primera meta para proyectar el avance."
+          >
+            {lineaBase("linea_base_pendiente")}
+            {ficha.linea_base_pendiente_texto && ficha.linea_base_pendiente === null && (
+              <span className="block text-[11px] text-warning mt-0.5">
+                No empieza con una cantidad: el Plan Rector no puede proyectar el avance.
+              </span>
             )}
-          </div>
-          {(qr || editable) && (
-            <div className="shrink-0 text-center">
-              {qr ? (
-                <div
-                  className="w-28 h-28 bg-white rounded p-1"
-                  // El SVG lo arma la librería del QR a partir del enlace: no lleva texto del usuario.
-                  dangerouslySetInnerHTML={{ __html: qr }}
-                />
-              ) : (
-                <div className="w-28 h-28 rounded border border-dashed border-border flex items-center justify-center">
-                  <span className="text-[11px] text-muted px-2">El QR sale del enlace</span>
-                </div>
-              )}
-            </div>
-          )}
+          </Dato>
+        )}
+        {/* 02.12: "donde dice Detalle territorial de la meta, que te lleva a un QR,
+            ahí debería decir hacé click para ir a Georreferenciación en vez de
+            cargar mapas y QR". */}
+        <div className="no-imprimir rounded-lg bg-background/50 p-3 space-y-1">
+          <p className="text-[11px] text-muted uppercase tracking-wider">Detalle territorial de la meta</p>
+          <Link href="/territorio" className="text-sm text-primary hover:underline">
+            Hacé click para ir a Georreferenciación →
+          </Link>
         </div>
-        {nota("El QR se genera a partir del enlace. Campo opcional, para metas con detalle territorial.")}
       </Seccion>
 
-      <Seccion numero={5} titulo="Presupuesto" quien={quien("Director")}>
+      <Seccion numero={3} titulo="Presupuesto" quien={quien("Director")}>
         <Par>
           <Dato rotulo="Presupuesto total del área">
             {campo("presupuesto_area", ficha.presupuesto_area, { mostrar: pesos(ficha.presupuesto_area) })}
@@ -683,7 +444,7 @@ export default async function FichaPrioritariaPage({
         </Par>
       </Seccion>
 
-      <Seccion numero={6} titulo="Seguimiento y evolución" quien={quien("Director")}>
+      <Seccion numero={4} titulo="Seguimiento y evolución" quien={quien("Director")}>
         <Dato rotulo="Periodicidad de seguimiento">
           <SelectorPrioritario
             id={ficha.id}
