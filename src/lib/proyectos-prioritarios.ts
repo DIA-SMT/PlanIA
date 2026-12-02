@@ -2,6 +2,7 @@ import { cache } from "react";
 import { getSupabaseServer } from "./supabase/server";
 import { getScopeUnidades, puedeCargarArea } from "./auth";
 import type { PerfilUsuario } from "@/types/database";
+import { normalizarBusqueda } from "./utils";
 import { ANIO_POA } from "./poa-2027";
 import { rotuloCorto, type TipoNodoRector } from "./plan-rector-comun";
 import {
@@ -214,6 +215,42 @@ export async function getProyectosPrioritariosIds(): Promise<Set<string>> {
     .is("deleted_at", null);
   if (error) return new Set();
   return new Set(((data ?? []) as { proyecto_id: string }[]).map((f) => f.proyecto_id));
+}
+
+/**
+ * 30.11: "los proyectos de la POA 2027 que además son prioritarios: nos
+ * gustaría que también en la vista de la POA 2027 haya algún ícono o leyenda
+ * que lo identifique como prioritario".
+ *
+ * De una lista de fichas de la POA 2027, cuáles son prioritarias: las que
+ * vienen del mismo proyecto de la POA 2026 al que está vinculada una ficha de
+ * proyecto prioritario, o que en la misma área se llaman igual que una (para
+ * las prioritarias que no se vincularon a ningún proyecto).
+ */
+export async function fichasPrioritarias(
+  fichas: { id: string; unidad_id: string; programa: string | null; proyecto_origen_id: string | null }[]
+): Promise<Set<string>> {
+  if (fichas.length === 0) return new Set();
+  const sb = await getSupabaseServer();
+  const { data, error } = await sb
+    .from("proyecto_prioritario")
+    .select("unidad_id, nombre, proyecto_id")
+    .eq("anio", ANIO_POA)
+    .in("unidad_id", await idsDeAreas())
+    .is("deleted_at", null);
+  if (error) return new Set();
+  const filas = (data ?? []) as { unidad_id: string; nombre: string; proyecto_id: string | null }[];
+  const proyectos = new Set(filas.flatMap((f) => (f.proyecto_id ? [f.proyecto_id] : [])));
+  const nombres = new Set(filas.map((f) => `${f.unidad_id}|${normalizarBusqueda(f.nombre)}`));
+  return new Set(
+    fichas
+      .filter(
+        (f) =>
+          (f.proyecto_origen_id && proyectos.has(f.proyecto_origen_id)) ||
+          (f.programa?.trim() && nombres.has(`${f.unidad_id}|${normalizarBusqueda(f.programa)}`))
+      )
+      .map((f) => f.id)
+  );
 }
 
 /**

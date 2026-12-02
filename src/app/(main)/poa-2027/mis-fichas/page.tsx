@@ -8,7 +8,7 @@ import { TextosDelArea } from "@/components/poa2027/textos-del-area";
 import { TraerDe2026, AceptarFicha, NuevoProyectoPoa } from "@/components/poa2027/propuestas-acciones";
 import { BotonInstructivo } from "@/components/poa2027/instructivo";
 import { BackButton } from "@/components/layout/back-button";
-import { getAreaPrioritarios } from "@/lib/proyectos-prioritarios";
+import { fichasPrioritarias, getAreaPrioritarios } from "@/lib/proyectos-prioritarios";
 
 export const revalidate = 0;
 
@@ -113,6 +113,8 @@ export default async function EditarMiPoaPage({
   const ideas = textos.filter((t) => t.tipo === "idea");
 
   const conPrioritarios = (await getAreaPrioritarios(unidadId))?.habilitada ?? false;
+  // 30.11: la marca de proyecto prioritario, como en el documento.
+  const prioritarias = conPrioritarios ? await fichasPrioritarias(fichas) : new Set<string>();
 
   const propuestas = fichas.filter((f) => f.estado === "propuesta");
   const aceptadas = fichas.filter((f) => f.estado === "aceptada");
@@ -221,7 +223,7 @@ export default async function EditarMiPoaPage({
                 </p>
               </div>
               {propuestas.map((f) => (
-                <Ficha key={f.id} ficha={f} />
+                <Ficha key={f.id} ficha={f} prioritaria={prioritarias.has(f.id)} />
               ))}
             </section>
           )}
@@ -237,7 +239,7 @@ export default async function EditarMiPoaPage({
                 </p>
               </div>
               {aceptadas.map((f) => (
-                <Ficha key={f.id} ficha={f} />
+                <Ficha key={f.id} ficha={f} prioritaria={prioritarias.has(f.id)} />
               ))}
             </section>
           )}
@@ -258,7 +260,13 @@ export default async function EditarMiPoaPage({
   );
 }
 
-function Ficha({ ficha }: { ficha: Awaited<ReturnType<typeof getMisFichas>>[number] }) {
+function Ficha({
+  ficha,
+  prioritaria,
+}: {
+  ficha: Awaited<ReturnType<typeof getMisFichas>>[number];
+  prioritaria: boolean;
+}) {
   const aceptada = ficha.estado === "aceptada";
   // Lo que falta completar, para poder decirlo sin que haya que leer todo.
   const vacios = CAMPOS.filter((c) => !ficha[c.campo]?.trim()).length;
@@ -280,6 +288,14 @@ function Ficha({ ficha }: { ficha: Awaited<ReturnType<typeof getMisFichas>>[numb
               placeholder="Nombre del proyecto"
               className="font-bold"
             />
+            {prioritaria && (
+              <span
+                className="ml-2 inline-flex items-center gap-1 align-middle text-[10px] font-semibold uppercase tracking-wider text-primary bg-primary/10 border border-primary/30 rounded px-1.5 py-0.5"
+                title="Proyecto prioritario: tiene su ficha de formulación y seguimiento"
+              >
+                ★ Prioritario
+              </span>
+            )}
           </h3>
           <p className="text-[11px] text-muted mt-0.5">
             {ficha.proyecto_origen_id ? "Viene de la POA 2026" : "Cargado a mano"}

@@ -1,5 +1,6 @@
 import {
   getPeriodoActivo,
+  getPeriodos,
   getResumenDashboard,
   getUnidades,
   getIndicadoresAvance,
@@ -8,6 +9,8 @@ import {
 import { KpiCard } from "@/components/ui/kpi-card";
 import { GaugeCumplimiento } from "@/components/ui/gauge-cumplimiento";
 import { MedidaSelector } from "@/components/dashboard/medida-selector";
+import { PeriodoSelector } from "@/components/dashboard/periodo-selector";
+import { ANIO_POA } from "@/lib/poa-2027";
 import { EstadoProyectos } from "@/components/dashboard/estado-proyectos";
 import { ProyectoCard } from "@/components/dashboard/proyecto-card";
 import { FilterBar } from "@/components/dashboard/filter-bar";
@@ -40,6 +43,8 @@ interface Props {
     scope?: string;
     /** Qué mide el velocímetro (01.10). Ver MEDIDAS_PANEL en utils. */
     medida?: string;
+    /** 30.11: el año del Panel. Sin parámetro, el del período activo. */
+    anio?: string;
   }>;
 }
 
@@ -47,11 +52,39 @@ export default async function DashboardPage({ searchParams }: Props) {
   const params = await searchParams;
   // 15.08: estas lecturas iban una atrás de la otra. Las que no dependen del
   // período salen juntas, y el resumen + indicadores también entre sí.
-  const [periodo, unidades, perfil] = await Promise.all([
+  const [periodoActivo, periodos, unidades, perfil] = await Promise.all([
     getPeriodoActivo(),
+    getPeriodos(),
     getUnidades(),
     getPerfilActual(),
   ]);
+
+  // 30.11: "un desplegable que diga 2026, 2027 para cambiar la vista del
+  // panel". Los años son los de los períodos cargados, más el de la POA que se
+  // está formulando: 2027 figura aunque su período todavía no exista, y el
+  // Panel lo muestra entero en cuanto se cargue.
+  const anios = [...new Set([...periodos.map((p) => p.anio), ANIO_POA])].sort((a, b) => a - b);
+  const anioPedido = Number(params.anio) || periodoActivo.anio;
+  const periodo = periodos.find((p) => p.anio === anioPedido) ?? (anioPedido === periodoActivo.anio ? periodoActivo : null);
+  const selectorAnio = (
+    <Suspense>
+      <PeriodoSelector anios={anios} elegido={anioPedido} activo={periodoActivo.anio} />
+    </Suspense>
+  );
+  if (!periodo) {
+    return (
+      <div className="space-y-8 max-w-7xl">
+        <div className="flex items-end justify-between gap-4 flex-wrap">
+          <h1 className="text-2xl font-bold text-foreground">Panel Ejecutivo</h1>
+          {selectorAnio}
+        </div>
+        <EmptyState
+          title={`El período ${anioPedido} todavía no está cargado`}
+          description={`El Panel de ${anioPedido} se arma con los proyectos y los avances de ese año. Mientras tanto, la POA ${anioPedido} se sigue formulando en la sección POA ${ANIO_POA}.`}
+        />
+      </div>
+    );
+  }
   const [resumen, indicadores, prioritarios] = await Promise.all([
     getResumenDashboard(periodo.id),
     getIndicadoresAvance(periodo.id),
@@ -216,6 +249,7 @@ export default async function DashboardPage({ searchParams }: Props) {
     const sp = new URLSearchParams();
     sp.set("scope", unidadId);
     if (estadoParam) sp.set("estado", estadoParam);
+    if (params.anio) sp.set("anio", params.anio);
     return `/dashboard?${sp.toString()}`;
   };
 
@@ -284,9 +318,12 @@ export default async function DashboardPage({ searchParams }: Props) {
               </p>
               <p className="text-xs text-muted mt-1">{medida.subtitulo}</p>
             </div>
-            <Suspense>
-              <MedidaSelector medida={medida.clave} />
-            </Suspense>
+            <div className="flex items-center gap-3 flex-wrap">
+              <Suspense>
+                <MedidaSelector medida={medida.clave} />
+              </Suspense>
+              {selectorAnio}
+            </div>
           </div>
           <div className="mt-4">
             <GaugeCumplimiento

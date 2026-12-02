@@ -27,6 +27,7 @@ export function DocumentoPoa({
   anio,
   observaciones = [],
   puedeObservar = false,
+  prioritarias,
 }: {
   propia: AreaDelPoa;
   recibidas: AreaDelPoa[];
@@ -34,6 +35,8 @@ export function DocumentoPoa({
   observaciones?: Observacion[];
   /** Deja observar las fichas de las areas de abajo. No las propias. */
   puedeObservar?: boolean;
+  /** 30.11: las fichas que son proyectos prioritarios, para marcarlas. */
+  prioritarias?: Set<string>;
 }) {
   // El área propia primero y después las de abajo, que es el orden del
   // documento: la secretaría abre con lo suyo.
@@ -105,6 +108,14 @@ export function DocumentoPoa({
                   placeholder="Nombre del proyecto"
                   className="font-bold"
                 />
+                {prioritarias?.has(f.id) && (
+                  <span
+                  className="ml-2 inline-flex items-center gap-1 align-middle text-[10px] font-semibold uppercase tracking-wider text-primary bg-primary/10 border border-primary/30 rounded px-1.5 py-0.5"
+                  title="Proyecto prioritario: tiene su ficha de formulación y seguimiento"
+                >
+                  ★ Prioritario
+                </span>
+                )}
               </h3>
 
               {PARRAFOS.map((parrafo) => {
