@@ -13,6 +13,7 @@ import {
 import {
   HORIZONTE_PLAN_RECTOR,
   PERIODICIDADES,
+  GEOGESTION,
   PORTAL_DE_DATOS,
   esEnlaceWeb,
   lineaBaseDeMeta,
@@ -440,12 +441,17 @@ export default async function FichaPrioritariaPage({
             cargar mapas y QR". */}
         <div className="rounded-lg bg-background/50 p-3 space-y-1">
           <p className="text-[11px] text-muted uppercase tracking-wider">Detalle territorial de la meta</p>
-          <Link href="/territorio" className="no-imprimir text-sm text-primary hover:underline">
-            Hacé click para ir a Georreferenciación →
-          </Link>
+          {/* 02.12: el texto y el destino, con las palabras de Planificación. */}
+          <p className="no-imprimir text-sm">
+            Si tu proyecto cuenta con información georreferenciada en GeoGestión, podés consultarla{" "}
+            <a href={GEOGESTION} target="_blank" rel="noopener noreferrer" className="text-primary font-medium hover:underline">
+              haciendo click aquí ↗
+            </a>
+          </p>
           {/* 02.12: en papel no se hace click: va como leyenda, con la dirección. */}
           <p className="solo-imprimir text-sm">
-            Ver en la Agenda Georreferenciada de PlanIA: {direccionSinProtocolo(sitioPlania())}/territorio
+            Si tu proyecto cuenta con información georreferenciada en GeoGestión, podés consultarla en{" "}
+            {direccionSinProtocolo(GEOGESTION)}
           </p>
         </div>
       </Seccion>
@@ -521,14 +527,6 @@ function Seccion({
       <div className="p-4 space-y-3">{children}</div>
     </section>
   );
-}
-
-/**
- * La dirección de PlanIA para las leyendas impresas: la definitiva, que es la
- * que se lee y se recuerda (PLANIA_URL en la VPS es la de sslip).
- */
-function sitioPlania(): string {
-  return "https://plania.smt.gob.ar";
 }
 
 /** "https://smtendatos.gob.ar/" → "smtendatos.gob.ar", para leerla en papel. */

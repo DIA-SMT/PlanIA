@@ -18,6 +18,9 @@
  */
 export const PORTAL_DE_DATOS = "https://smtendatos.gob.ar/";
 
+/** 02.12: GeoGestión, en el Portal de Datos: el detalle territorial de la ficha. */
+export const GEOGESTION = "https://smtendatos.gob.ar/apps/GeoGestion/";
+
 /** El horizonte del Plan Rector: automático en la ficha. */
 export const HORIZONTE_PLAN_RECTOR = 2030;
 
