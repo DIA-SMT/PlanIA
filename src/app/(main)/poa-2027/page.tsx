@@ -11,7 +11,7 @@ import { TablaAreasPoa } from "@/components/poa2027/tabla-areas";
 import { DocumentoPoa } from "@/components/poa2027/documento-poa";
 import { BotonInstructivo } from "@/components/poa2027/instructivo";
 import { EnviarPoa } from "@/components/poa2027/circuito-acciones";
-import { getAreasPrioritariosACargo } from "@/lib/proyectos-prioritarios";
+import { fichasPrioritarias, getAreasPrioritariosACargo } from "@/lib/proyectos-prioritarios";
 import { getUnidades } from "@/lib/queries";
 import { subtreeDeVarias } from "@/lib/utils";
 
@@ -41,16 +41,17 @@ export default async function Poa2027Page() {
 
   let circuito: Awaited<ReturnType<typeof getPoaDelArea>> | null = null;
   let observaciones: Awaited<ReturnType<typeof getObservaciones>> = [];
+  let prioritarias = new Set<string>();
   let error: string | null = null;
 
   if (perfil?.unidad_id) {
     try {
       circuito = await getPoaDelArea(perfil.unidad_id);
-      const ids = [
-        ...(circuito.propia?.fichas ?? []),
-        ...circuito.recibidas.flatMap((r) => r.fichas),
-      ].map((f) => f.id);
-      observaciones = await getObservaciones(ids);
+      const fichas = [...(circuito.propia?.fichas ?? []), ...circuito.recibidas.flatMap((r) => r.fichas)];
+      [observaciones, prioritarias] = await Promise.all([
+        getObservaciones(fichas.map((f) => f.id)),
+        fichasPrioritarias(fichas),
+      ]);
     } catch (e) {
       // La migración 053 puede no estar aplicada: el código se despliega solo.
       error = e instanceof Error ? e.message : String(e);
@@ -222,6 +223,7 @@ export default async function Poa2027Page() {
             observaciones={observaciones}
             // La secretaría no corrige la ficha de una dirección: la observa.
             puedeObservar={puedeCargar}
+            prioritarias={prioritarias}
           />
         )
       )}

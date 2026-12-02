@@ -133,6 +133,14 @@ export const getPeriodoActivo = cache(async function getPeriodoActivo(): Promise
   return data as Periodo;
 });
 
+/** 30.11: todos los períodos cargados, para elegir el año del Panel. */
+export const getPeriodos = cache(async function getPeriodos(): Promise<Periodo[]> {
+  const supabase = await getSupabaseServer();
+  const { data, error } = await supabase.from("periodo").select("*").order("anio");
+  if (error) throw error;
+  return (data ?? []) as Periodo[];
+});
+
 export const getUnidades = cache(async function getUnidades(): Promise<UnidadOrganizacional[]> {
   const supabase = await getSupabaseServer();
   const { data, error } = await supabase
