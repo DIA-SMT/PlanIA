@@ -299,11 +299,18 @@ export default async function FichaPrioritariaPage({
                   href={esEnlaceWeb(m.enlacePortal) ? m.enlacePortal! : PORTAL_DE_DATOS}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-sm text-primary font-medium hover:underline"
+                  className="no-imprimir text-sm text-primary font-medium hover:underline"
                 >
                   Para ver el historial de tu línea de base ejecutada, hacé click aquí para ir al Portal de
                   Datos ↗
                 </a>
+                {/* 02.12: en papel no se hace click: va como leyenda, con la dirección. */}
+                <p className="solo-imprimir text-sm">
+                  Historial de la línea de base ejecutada: en el Portal de Datos,{" "}
+                  <span className="break-all">
+                    {direccionSinProtocolo(esEnlaceWeb(m.enlacePortal) ? m.enlacePortal! : PORTAL_DE_DATOS)}
+                  </span>
+                </p>
                 {editable && (
                   <div className="mt-2">
                     <Dato
@@ -431,11 +438,15 @@ export default async function FichaPrioritariaPage({
         {/* 02.12: "donde dice Detalle territorial de la meta, que te lleva a un QR,
             ahí debería decir hacé click para ir a Georreferenciación en vez de
             cargar mapas y QR". */}
-        <div className="no-imprimir rounded-lg bg-background/50 p-3 space-y-1">
+        <div className="rounded-lg bg-background/50 p-3 space-y-1">
           <p className="text-[11px] text-muted uppercase tracking-wider">Detalle territorial de la meta</p>
-          <Link href="/territorio" className="text-sm text-primary hover:underline">
+          <Link href="/territorio" className="no-imprimir text-sm text-primary hover:underline">
             Hacé click para ir a Georreferenciación →
           </Link>
+          {/* 02.12: en papel no se hace click: va como leyenda, con la dirección. */}
+          <p className="solo-imprimir text-sm">
+            Ver en la Agenda Georreferenciada de PlanIA: {direccionSinProtocolo(sitioPlania())}/territorio
+          </p>
         </div>
       </Seccion>
 
@@ -510,6 +521,19 @@ function Seccion({
       <div className="p-4 space-y-3">{children}</div>
     </section>
   );
+}
+
+/**
+ * La dirección de PlanIA para las leyendas impresas: la definitiva, que es la
+ * que se lee y se recuerda (PLANIA_URL en la VPS es la de sslip).
+ */
+function sitioPlania(): string {
+  return "https://plania.smt.gob.ar";
+}
+
+/** "https://smtendatos.gob.ar/" → "smtendatos.gob.ar", para leerla en papel. */
+function direccionSinProtocolo(url: string): string {
+  return url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
 }
 
 function Par({ children }: { children: React.ReactNode }) {
