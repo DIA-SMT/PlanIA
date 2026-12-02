@@ -13,6 +13,7 @@ import {
 import {
   HORIZONTE_PLAN_RECTOR,
   PERIODICIDADES,
+  PORTAL_DE_DATOS,
   esEnlaceWeb,
   lineaBaseDeMeta,
   numeroArg,
@@ -292,29 +293,23 @@ export default async function FichaPrioritariaPage({
                 />
               </Dato>
               {/* 02.12: la frase va siempre, en la edición y en la vista final.
-                  Hasta que se pegue el enlace, se ve sin enlace y lo avisa. */}
+                  Sin un enlace propio de la meta, lleva al inicio del Portal. */}
               <div className="rounded-lg border border-primary/30 bg-background/60 px-3 py-2">
-                {esEnlaceWeb(m.enlacePortal) ? (
-                  <a
-                    href={m.enlacePortal!}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-sm text-primary font-medium hover:underline"
-                  >
-                    Para ver el historial de tu línea de base ejecutada, hacé click aquí para ir al Portal de
-                    Datos ↗
-                  </a>
-                ) : (
-                  <p className="text-sm text-foreground/80">
-                    Para ver el historial de tu línea de base ejecutada, ir al Portal de Datos.
-                    <span className="block text-[11px] text-muted italic">
-                      {editable ? "Falta pegar el enlace abajo." : "Enlace todavía no cargado."}
-                    </span>
-                  </p>
-                )}
+                <a
+                  href={esEnlaceWeb(m.enlacePortal) ? m.enlacePortal! : PORTAL_DE_DATOS}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sm text-primary font-medium hover:underline"
+                >
+                  Para ver el historial de tu línea de base ejecutada, hacé click aquí para ir al Portal de
+                  Datos ↗
+                </a>
                 {editable && (
                   <div className="mt-2">
-                    <Dato rotulo="Enlace al Portal de Datos" ayuda="El indicador en el Portal, con su historial.">
+                    <Dato
+                      rotulo="Enlace al Portal de Datos"
+                      ayuda="Opcional: el indicador en el Portal. Si queda vacío, lleva al inicio del Portal."
+                    >
                       <CampoPrioritario
                         id={ficha.id}
                         campo="enlacePortal"

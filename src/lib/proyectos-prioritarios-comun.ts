@@ -11,6 +11,13 @@
  * cambia desde PlanIA. Ver getAreasConPrioritarios.
  */
 
+/**
+ * El Portal de Datos de la Municipalidad — 02.12. Adonde lleva "para ver el
+ * historial de tu línea de base ejecutada" cuando la meta no tiene un enlace
+ * propio al indicador.
+ */
+export const PORTAL_DE_DATOS = "https://smtendatos.gob.ar/";
+
 /** El horizonte del Plan Rector: automático en la ficha. */
 export const HORIZONTE_PLAN_RECTOR = 2030;
 
