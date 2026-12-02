@@ -17,7 +17,7 @@ import {
   esEnlaceWeb,
   ANIOS_ANTECEDENTE,
   ANIOS_HISTORIAL,
-  historialConAcumulado,
+  acumuladoHistorial,
   lineaBaseEjecutada,
   listaAnios,
   numeroArg,
@@ -39,6 +39,7 @@ import {
   agregarMetaPrioritario,
   borrarIndicadorPrioritario,
   borrarMetaPrioritario,
+  cambiarEstaticoPrioritario,
   editarIndicadorPrioritario,
   editarMetaPrioritario,
   editarTotalIndicadorPrioritario,
@@ -105,7 +106,7 @@ export default async function FichaPrioritariaPage({
   const unidad = ficha.unidad_medida?.trim() ?? "";
   const conUnidad = (n: number | null, u: string = unidad) => (n === null ? "" : `${numeroArg(n)}${u ? ` ${u}` : ""}`);
   // 26.11: la línea de base va con la primera meta, la que proyecta el Plan Rector.
-  const ejecutada = lineaBaseEjecutada(ficha.metas[0]?.historial ?? []);
+  const ejecutada = lineaBaseEjecutada(ficha.metas[0]?.historial ?? [], ficha.metas[0]?.estatico ?? false);
   const pesos = (n: number | null) => (n === null ? "" : `$${numeroArg(n)}`);
   const volver = `/poa-2027/prioritarios?unidad=${area.id}`;
   const aqui = `/poa-2027/prioritarios/${ficha.id}`;
@@ -242,7 +243,9 @@ export default async function FichaPrioritariaPage({
             ayuda={
               editable
                 ? ejecutada
-                  ? "Se calcula sola: la suma del historial de ejecución (punto 3)."
+                  ? ejecutada.ultimo
+                    ? "Se calcula sola: la meta es estática, así que es el último valor del historial (punto 3)."
+                    : "Se calcula sola: la suma del historial de ejecución (punto 3)."
                   : "Se calcula sola con el historial de ejecución (punto 3). Mientras no esté cargado, se puede escribir acá."
                 : undefined
             }
@@ -251,7 +254,8 @@ export default async function FichaPrioritariaPage({
               <>
                 {conUnidad(ejecutada.total)}
                 <span className="block text-[11px] text-muted">
-                  Suma del historial: {listaAnios(ejecutada.anios)}
+                  {ejecutada.ultimo ? "Último valor del historial" : "Suma del historial"}:{" "}
+                  {listaAnios(ejecutada.anios)}
                 </span>
               </>
             ) : (
@@ -305,10 +309,34 @@ export default async function FichaPrioritariaPage({
           const nombrados = m.indicadores.filter((ind) => ind.texto.trim());
           const rotuloMeta =
             nombrados.length === 1 ? nombrados[0].texto : nombrados.length > 1 ? "Total de la meta" : "Ejecutado";
-          const todas: { clave: string; indicadorId?: string; rotulo: string; historial: FilaHistorial[] }[] = [
-            { clave: m.id, rotulo: u ? `${rotuloMeta} (${u})` : rotuloMeta, historial: m.historial },
+          type Fila = {
+            clave: string;
+            /** La fila de un indicador; sin esto, la de la meta. */
+            indicadorId?: string;
+            /** 02.12: el indicador cuyo nombre se edita en esta fila. */
+            nombreDe?: string;
+            rotulo: string;
+            historial: FilaHistorial[];
+            estatico: boolean;
+          };
+          const todas: Fila[] = [
+            {
+              clave: m.id,
+              // Con un solo indicador, la fila de la meta lleva su nombre, y se edita ahí.
+              nombreDe: nombrados.length === 1 ? nombrados[0].id : undefined,
+              rotulo: rotuloMeta,
+              historial: m.historial,
+              estatico: m.estatico,
+            },
             ...(nombrados.length > 1
-              ? nombrados.map((ind) => ({ clave: ind.id, indicadorId: ind.id, rotulo: ind.texto, historial: ind.historial }))
+              ? nombrados.map((ind) => ({
+                  clave: ind.id,
+                  indicadorId: ind.id,
+                  nombreDe: ind.id,
+                  rotulo: ind.texto,
+                  historial: ind.historial,
+                  estatico: ind.estatico,
+                }))
               : []),
           ];
           // En la vista final, el indicador que no tiene nada cargado no sale.
@@ -356,12 +384,39 @@ export default async function FichaPrioritariaPage({
                   </thead>
                   <tbody>
                     {filas.map((f) => {
-                      const conAcumulado = historialConAcumulado(f.historial);
-                      const acumulado = conAcumulado[conAcumulado.length - 1]?.acumulado ?? null;
+                      const acumulado = acumuladoHistorial(f.historial, f.estatico);
+                      const unidadFila = !f.indicadorId && u ? ` (${u})` : "";
                       return (
                         <tr key={f.clave} className="border-b border-border/50">
                           <td className={`py-1.5 pr-2 ${f.indicadorId ? "pl-3 text-foreground/90" : "font-semibold"}`}>
-                            {f.rotulo}
+                            {/* 02.12: "poder editar y/o eliminar los nombres de los
+                                indicadores", también desde el historial. */}
+                            {editable && f.nombreDe ? (
+                              <span className="flex items-start gap-1.5">
+                                <span className="flex-1 min-w-0">
+                                  <CampoPrioritario
+                                    id={ficha.id}
+                                    campo="indicador"
+                                    valor={f.rotulo}
+                                    placeholder="Nombre del indicador"
+                                    editable
+                                    accion={editarIndicadorPrioritario.bind(null, ficha.id, m.id, f.nombreDe)}
+                                  />
+                                  {unidadFila}
+                                </span>
+                                <BotonAccion
+                                  accion={borrarIndicadorPrioritario.bind(null, ficha.id, m.id, f.nombreDe)}
+                                  texto="✕"
+                                  confirmar={`¿Borrar el indicador "${f.rotulo}" y su historial?`}
+                                  peligro
+                                />
+                              </span>
+                            ) : (
+                              <>
+                                {f.rotulo}
+                                {unidadFila}
+                              </>
+                            )}
                           </td>
                           {anios.map((a) => (
                             <td key={a} className="py-1.5 pl-2 text-right whitespace-nowrap">
@@ -375,8 +430,27 @@ export default async function FichaPrioritariaPage({
                               />
                             </td>
                           ))}
-                          <td className="py-1.5 pl-2 text-right text-muted">
-                            {acumulado === null ? "—" : numeroArg(acumulado)}
+                          <td className="py-1.5 pl-2 text-right text-muted whitespace-nowrap">
+                            {acumulado.valor === null ? "—" : numeroArg(acumulado.valor)}
+                            {f.estatico && (
+                              <span className="block text-[9px] text-muted/80">
+                                {acumulado.anio ? `estático · valor ${acumulado.anio}` : "estático, no suma"}
+                              </span>
+                            )}
+                            {editable && (
+                              <span className="block mt-0.5">
+                                <BotonAccion
+                                  accion={cambiarEstaticoPrioritario.bind(
+                                    null,
+                                    ficha.id,
+                                    m.id,
+                                    f.indicadorId ?? null,
+                                    !f.estatico
+                                  )}
+                                  texto={f.estatico ? "Volver a sumar" : "Es estático"}
+                                />
+                              </span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -393,6 +467,14 @@ export default async function FichaPrioritariaPage({
           nota(
             "Con varios indicadores, cada uno tiene su fila. La fila de la meta es la que suma a la línea de base y la que usa el Plan Rector."
           )}
+        {nota(
+          <>
+            &ldquo;Es estático&rdquo; es para los indicadores que miden cuánto hay y no cuánto se hizo
+            en el año (por ejemplo, puntos fijos instalados): no se suman, y el acumulado es el último
+            valor cargado. Si la fila de la meta es estática, la línea de base y el Plan Rector usan
+            también ese último valor.
+          </>
+        )}
         {nota(
           <>
             Si no hay registros históricos, se informa &ldquo;s/d&rdquo; (sin datos disponibles); no
