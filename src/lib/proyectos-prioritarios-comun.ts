@@ -63,6 +63,8 @@ export interface MetaPrioritario {
    * que proyecta el Plan Rector.
    */
   historial: FilaHistorial[];
+  /** 02.12: ver IndicadorPrioritario.estatico. */
+  estatico: boolean;
 }
 
 export interface IndicadorPrioritario {
@@ -75,6 +77,13 @@ export interface IndicadorPrioritario {
    * Plan Rector.
    */
   historial: FilaHistorial[];
+  /**
+   * 02.12: "tenemos algunos indicadores que son estáticos y no deberían
+   * sumarse en el acumulado". Lo que se carga cada año es cuánto hay (puntos
+   * fijos, luminarias instaladas), no cuánto se hizo ese año: el acumulado es
+   * el último valor cargado (acumuladoHistorial).
+   */
+  estatico: boolean;
 }
 
 export interface ProyectoPrioritario {
@@ -165,6 +174,26 @@ export function historialConAcumulado(
   });
 }
 
+/**
+ * El acumulado de la gestión de una fila del historial — 02.12. Si suma, el de
+ * historialConAcumulado (se corta en el primer año sin datos). Si es estático,
+ * el último año cargado.
+ */
+export function acumuladoHistorial(
+  historial: FilaHistorial[],
+  estatico: boolean
+): { valor: number | null; anio: number | null } {
+  if (estatico) {
+    const ultimo = [...ANIOS_HISTORIAL]
+      .reverse()
+      .map((anio) => ({ anio, valor: historial.find((h) => h.anio === anio)?.valor ?? null }))
+      .find((h) => h.valor !== null);
+    return ultimo ? { valor: ultimo.valor, anio: ultimo.anio } : { valor: null, anio: null };
+  }
+  const conAcumulado = historialConAcumulado(historial);
+  return { valor: conAcumulado[conAcumulado.length - 1]?.acumulado ?? null, anio: null };
+}
+
 /** La unidad de una meta: la suya o, si no tiene, la de la línea de base de la ficha. */
 export function unidadDeMeta(ficha: { unidad_medida: string | null }, meta: { unidad: string | null } | undefined): string {
   return meta?.unidad?.trim() || ficha.unidad_medida?.trim() || "";
@@ -179,12 +208,20 @@ export function unidadDeMeta(ficha: { unidad_medida: string | null }, meta: { un
  * con la línea de base, 2023 incluido. Los años sin datos no se cuentan, y se
  * dice cuáles se sumaron. Sin ningún año cargado, null: vale lo escrito a mano.
  */
-export function lineaBaseEjecutada(historial: FilaHistorial[]): { total: number; anios: number[] } | null {
+export function lineaBaseEjecutada(
+  historial: FilaHistorial[],
+  estatico = false
+): { total: number; anios: number[]; ultimo: boolean } | null {
   const cargados = ANIOS_CARGABLES.map((anio) => ({ anio, valor: historial.find((h) => h.anio === anio)?.valor ?? null })).filter(
     (h): h is { anio: number; valor: number } => h.valor !== null
   );
   if (cargados.length === 0) return null;
-  return { total: cargados.reduce((s, h) => s + h.valor, 0), anios: cargados.map((h) => h.anio) };
+  // 02.12: si la meta es estática, la línea de base es lo que hay al último año cargado.
+  if (estatico) {
+    const ultimo = cargados[cargados.length - 1];
+    return { total: ultimo.valor, anios: [ultimo.anio], ultimo: true };
+  }
+  return { total: cargados.reduce((s, h) => s + h.valor, 0), anios: cargados.map((h) => h.anio), ultimo: false };
 }
 
 /** "2023, 2024 y 2026". */
@@ -246,8 +283,8 @@ export interface ProyeccionPrioritario {
 export function proyeccionPrioritario(f: ProyectoPrioritario, anio: number): ProyeccionPrioritario {
   const fraccion = (anio - INICIO_GESTION + 1) / (HORIZONTE_PLAN_RECTOR - INICIO_GESTION);
   const objetivo = f.linea_base_pendiente;
-  const historial = historialConAcumulado(f.historial);
-  const ejecutado = historial[historial.length - 1]?.acumulado ?? null;
+  // 02.12: con la primera meta estática, lo ejecutado es el último valor cargado.
+  const ejecutado = acumuladoHistorial(f.historial, f.metas[0]?.estatico ?? false).valor;
   const objetivo2027 = objetivo === null ? null : Math.round(objetivo * fraccion);
   const capacidad = ejecutado === null || f.meta_anual === null ? null : ejecutado + f.meta_anual;
   return {
@@ -366,6 +403,7 @@ export function leerMetas(raw: unknown, historialFicha: FilaHistorial[] = []): M
         id: String(m.id ?? ""),
         valor: valor !== null && Number.isFinite(valor) ? valor : null,
         unidad: typeof m.unidad === "string" && m.unidad.trim() ? m.unidad.trim() : null,
+        estatico: m.estatico === true,
         descripcion: typeof m.descripcion === "string" && m.descripcion.trim() ? m.descripcion : null,
         indicadores: Array.isArray(m.indicadores)
           ? (m.indicadores as Record<string, unknown>[])
@@ -377,6 +415,7 @@ export function leerMetas(raw: unknown, historialFicha: FilaHistorial[] = []): M
                   texto: String(i.texto ?? ""),
                   total: total !== null && Number.isFinite(total) ? total : null,
                   historial: leerHistorial(i.historial),
+                  estatico: i.estatico === true,
                 };
               })
           : [],

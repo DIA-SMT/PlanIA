@@ -73,12 +73,20 @@ async function proyectoDelArea(proyectoId: string, unidadId: string): Promise<bo
 }
 
 function indicadorNuevo(): IndicadorPrioritario {
-  return { id: crypto.randomUUID(), texto: "", total: null, historial: [] };
+  return { id: crypto.randomUUID(), texto: "", total: null, historial: [], estatico: false };
 }
 
 /** 04.11: una meta vacía, con un indicador vacío, para que la ficha muestre dónde va cada cosa. */
 function metaNueva(): MetaPrioritario {
-  return { id: crypto.randomUUID(), valor: null, unidad: null, descripcion: null, indicadores: [indicadorNuevo()], historial: [] };
+  return {
+    id: crypto.randomUUID(),
+    valor: null,
+    unidad: null,
+    descripcion: null,
+    indicadores: [indicadorNuevo()],
+    historial: [],
+    estatico: false,
+  };
 }
 
 /** Genera una ficha nueva: el director pone el nombre y, si corresponde, el proyecto del 2026. */
@@ -221,6 +229,31 @@ export async function editarHistorialIndicadorPrioritario(
               i.id !== indicadorId ? i : { ...i, historial: conAnio(i.historial, anio, n) }
             ),
           }
+    );
+  });
+}
+
+/**
+ * 02.12: "tenemos algunos indicadores que son estáticos y no deberían sumarse
+ * en el acumulado". Marca o desmarca una fila del historial: la de la meta
+ * (indicadorId null) o la de un indicador.
+ */
+export async function cambiarEstaticoPrioritario(
+  id: string,
+  metaId: string,
+  indicadorId: string | null,
+  estatico: boolean
+): Promise<Resultado> {
+  return cambiarMetas(id, (metas) => {
+    const meta = metas.find((m) => m.id === metaId);
+    if (!meta) return "No se encontró la meta";
+    if (indicadorId && !meta.indicadores.some((i) => i.id === indicadorId)) return "No se encontró el indicador";
+    return metas.map((m) =>
+      m.id !== metaId
+        ? m
+        : indicadorId
+          ? { ...m, indicadores: m.indicadores.map((i) => (i.id === indicadorId ? { ...i, estatico } : i)) }
+          : { ...m, estatico }
     );
   });
 }
