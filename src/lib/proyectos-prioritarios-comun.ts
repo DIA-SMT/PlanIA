@@ -65,6 +65,18 @@ export interface MetaPrioritario {
   historial: FilaHistorial[];
   /** 02.12: ver IndicadorPrioritario.estatico. */
   estatico: boolean;
+  /**
+   * 02.12 (reunión con la gerencia): "debajo de 200 pacientes iría la línea de
+   * base (es el acumulado que tiene la gerencia sobre ese mismo indicador. Si no
+   * puede ser automático, lo podemos cargar nosotros)". Se carga a mano; vacía,
+   * vale la que salía del historial (lineaBaseDeMeta).
+   */
+  lineaBase: number | null;
+  /**
+   * 02.12: "Para ver el historial de tu línea de base ejecutada, hacé click
+   * aquí para ir al Portal de datos". El enlace al indicador en el Portal.
+   */
+  enlacePortal: string | null;
 }
 
 export interface IndicadorPrioritario {
@@ -224,6 +236,21 @@ export function lineaBaseEjecutada(
   return { total: cargados.reduce((s, h) => s + h.valor, 0), anios: cargados.map((h) => h.anio), ultimo: false };
 }
 
+/**
+ * La línea de base de una meta — 02.12. La cargada a mano; si no hay, la que
+ * daba el historial (que ya no se carga en la ficha, pero lo cargado se
+ * conserva); y para la primera meta, la línea de base ejecutada de la ficha.
+ */
+export function lineaBaseDeMeta(
+  meta: MetaPrioritario,
+  ficha?: { linea_base_total: number | null }
+): number | null {
+  if (meta.lineaBase !== null) return meta.lineaBase;
+  const ejecutada = lineaBaseEjecutada(meta.historial, meta.estatico);
+  if (ejecutada) return ejecutada.total;
+  return ficha?.linea_base_total ?? null;
+}
+
 /** "2023, 2024 y 2026". */
 export function listaAnios(anios: number[]): string {
   return anios.length <= 1 ? anios.join("") : `${anios.slice(0, -1).join(", ")} y ${anios[anios.length - 1]}`;
@@ -283,15 +310,15 @@ export interface ProyeccionPrioritario {
 export function proyeccionPrioritario(f: ProyectoPrioritario, anio: number): ProyeccionPrioritario {
   const fraccion = (anio - INICIO_GESTION + 1) / (HORIZONTE_PLAN_RECTOR - INICIO_GESTION);
   const objetivo = f.linea_base_pendiente;
-  // 02.12: con la primera meta estática, lo ejecutado es el último valor cargado.
-  const ejecutado = acumuladoHistorial(f.historial, f.metas[0]?.estatico ?? false).valor;
+  // 02.12: lo ejecutado es la línea de base de la primera meta.
+  const ejecutado = f.metas[0] ? lineaBaseDeMeta(f.metas[0], f) : acumuladoHistorial(f.historial, false).valor;
   const objetivo2027 = objetivo === null ? null : Math.round(objetivo * fraccion);
   const capacidad = ejecutado === null || f.meta_anual === null ? null : ejecutado + f.meta_anual;
   return {
     id: f.id,
     anio,
     nombre: f.nombre,
-    unidad: f.unidad_medida?.trim() ?? "",
+    unidad: unidadDeMeta(f, f.metas[0]),
     objetivo,
     ejecutado,
     pendientes: objetivo === null || ejecutado === null ? null : Math.max(objetivo - ejecutado, 0),
@@ -404,6 +431,11 @@ export function leerMetas(raw: unknown, historialFicha: FilaHistorial[] = []): M
         valor: valor !== null && Number.isFinite(valor) ? valor : null,
         unidad: typeof m.unidad === "string" && m.unidad.trim() ? m.unidad.trim() : null,
         estatico: m.estatico === true,
+        lineaBase: (() => {
+          const n = m.lineaBase === null || m.lineaBase === undefined || m.lineaBase === "" ? null : Number(m.lineaBase);
+          return n !== null && Number.isFinite(n) ? n : null;
+        })(),
+        enlacePortal: typeof m.enlacePortal === "string" && m.enlacePortal.trim() ? m.enlacePortal.trim() : null,
         descripcion: typeof m.descripcion === "string" && m.descripcion.trim() ? m.descripcion : null,
         indicadores: Array.isArray(m.indicadores)
           ? (m.indicadores as Record<string, unknown>[])
