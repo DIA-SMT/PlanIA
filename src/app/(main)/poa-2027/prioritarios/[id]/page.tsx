@@ -291,29 +291,42 @@ export default async function FichaPrioritariaPage({
                   accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "descripcion")}
                 />
               </Dato>
-              {esEnlaceWeb(m.enlacePortal) && (
-                <a
-                  href={m.enlacePortal!}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block text-sm text-primary hover:underline"
-                >
-                  Para ver el historial de tu línea de base ejecutada, hacé click aquí para ir al Portal de
-                  Datos ↗
-                </a>
-              )}
-              {editable && (
-                <Dato rotulo="Enlace al Portal de Datos" ayuda="El indicador en el Portal, con su historial.">
-                  <CampoPrioritario
-                    id={ficha.id}
-                    campo="enlacePortal"
-                    valor={m.enlacePortal ?? ""}
-                    placeholder="Pegar el enlace"
-                    editable
-                    accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "enlacePortal")}
-                  />
-                </Dato>
-              )}
+              {/* 02.12: la frase va siempre, en la edición y en la vista final.
+                  Hasta que se pegue el enlace, se ve sin enlace y lo avisa. */}
+              <div className="rounded-lg border border-primary/30 bg-background/60 px-3 py-2">
+                {esEnlaceWeb(m.enlacePortal) ? (
+                  <a
+                    href={m.enlacePortal!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sm text-primary font-medium hover:underline"
+                  >
+                    Para ver el historial de tu línea de base ejecutada, hacé click aquí para ir al Portal de
+                    Datos ↗
+                  </a>
+                ) : (
+                  <p className="text-sm text-foreground/80">
+                    Para ver el historial de tu línea de base ejecutada, ir al Portal de Datos.
+                    <span className="block text-[11px] text-muted italic">
+                      {editable ? "Falta pegar el enlace abajo." : "Enlace todavía no cargado."}
+                    </span>
+                  </p>
+                )}
+                {editable && (
+                  <div className="mt-2">
+                    <Dato rotulo="Enlace al Portal de Datos" ayuda="El indicador en el Portal, con su historial.">
+                      <CampoPrioritario
+                        id={ficha.id}
+                        campo="enlacePortal"
+                        valor={m.enlacePortal ?? ""}
+                        placeholder="Pegar el enlace"
+                        editable
+                        accion={editarMetaPrioritario.bind(null, ficha.id, m.id, "enlacePortal")}
+                      />
+                    </Dato>
+                  </div>
+                )}
+              </div>
               {editable && (
                 <Dato rotulo="Unidad de medida de la meta">
                   <CampoPrioritario
