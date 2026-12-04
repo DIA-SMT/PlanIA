@@ -43,6 +43,17 @@ export function BarraReporte({
     router.push(`/reportes?${params.toString()}`, { scroll: false });
   };
 
+  // 04.12: el navegador propone el título de la pestaña como nombre del PDF. Se
+  // cambia por el del área mientras dura el diálogo de impresión, para que el
+  // archivo salga como el del modelo ("Subsecretaría de ….pdf").
+  const descargar = () => {
+    const nombre = unidades.find((u) => u.id === unidadId)?.nombre;
+    const anterior = document.title;
+    if (nombre) document.title = nombre;
+    window.print();
+    document.title = anterior;
+  };
+
   const ordenar = (a: UnidadReporte, b: UnidadReporte) => a.nombre.localeCompare(b.nombre, "es");
   const secretarias = unidades.filter((u) => u.nivel === 0).sort(ordenar);
   const subsecretarias = unidades.filter((u) => u.nivel === 1).sort(ordenar);
@@ -103,7 +114,7 @@ export function BarraReporte({
         <button onClick={() => ir({ corte: null })} className={boton(!verCorte)}>
           Vista previa
         </button>
-        <button onClick={() => window.print()} className={boton(false)}>
+        <button onClick={descargar} className={boton(false)}>
           Descargar PDF
         </button>
       </div>

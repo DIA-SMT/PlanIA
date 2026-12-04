@@ -1,6 +1,6 @@
 import { getPerfilActual, getScopeReporte } from "@/lib/auth";
 import { hoyLocal } from "@/lib/utils";
-import { trimestreDe, ultimoCierrePasado } from "@/lib/corte-trimestral";
+import { ultimoCierrePasado } from "@/lib/corte-trimestral";
 import {
   getReporteUnidad,
   getUnidadesParaReporte,
@@ -84,11 +84,10 @@ export default async function ReportesPage({
   const verCorte = params.corte != null && cortes.length > 0;
   const corteElegido = verCorte ? cortes[0] : undefined;
 
-  // El trimestre del informe: el del corte si hay uno, si no el del último
-  // cierre pasado. NO el del día de hoy: del 1 al 30 de octubre el trimestre en
-  // curso es el cuarto, pero el informe que se está armando es del tercero.
+  // El año del POA del informe: el del corte si hay uno, si no el del último
+  // cierre pasado. NO el del día de hoy: en enero el informe que se arma todavía
+  // es del año que terminó. (04.12: el formato nuevo ya no muestra el trimestre.)
   const cierre = ultimoCierrePasado(hoy);
-  const trimestre = corteElegido?.trimestre ?? (Number(params.t) || trimestreDe(cierre));
   const anio = corteElegido?.anio ?? Number(cierre.slice(0, 4));
 
   let reporte: Awaited<ReturnType<typeof getReporteUnidad>> | null = null;
@@ -139,7 +138,6 @@ export default async function ReportesPage({
         reporte && (
           <InformeAvance
             reporte={reporte}
-            trimestre={trimestre}
             anio={anio}
             emitidoEl={hoy}
             planRector={planRector}

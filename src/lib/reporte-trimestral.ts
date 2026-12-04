@@ -75,6 +75,13 @@ export interface FilaProyecto {
   metas_con_datos: number;
   indicadores: number;
   indicadores_con_datos: number;
+  /**
+   * La fila de `filas` en la que cae el proyecto: su `unidad_id`. Solo en el
+   * reporte de secretaría, que desde el 04.12 sale por secciones —una por
+   * subsecretaría, por dirección directa y por los proyectos propios—. En los
+   * otros niveles es null: el informe es una sola sección.
+   */
+  seccion: string | null;
 }
 
 export interface FilaReporte extends ConteoEstados {
@@ -346,6 +353,24 @@ export async function getUnidadesParaReporte(): Promise<UnidadReporte[]> {
 }
 
 /**
+ * La clave del primer nivel del árbol para una fila de la foto: el `unidad_id`
+ * de la fila de `filas` donde cae, y también la `seccion` del proyecto. Las dos
+ * salen de acá para que un proyecto nunca quede en una sección distinta de la
+ * que lo suma.
+ *   secretaría    → su subsecretaría si la hay, si no la dirección; los
+ *                   proyectos propios, el id de la secretaría (es el
+ *                   `unidad_id` de su fila)
+ *   subsecretaría → la dirección
+ */
+function claveSeccion(f: any, unidad: { id: string; nivel: number }): string {
+  if (unidad.nivel === 0) {
+    if (f.es_propio_de_secretaria) return unidad.id;
+    return f.subsecretaria_id ?? f.direccion_id ?? f.unidad_id ?? "sin-unidad";
+  }
+  return f.direccion_id ?? f.unidad_id ?? "sin-unidad";
+}
+
+/**
  * Las filas de la foto que le corresponden a una unidad.
  *
  * Cada nivel se filtra por su propia columna denormalizada, que es justo para
@@ -585,6 +610,7 @@ export function armarReporte(
   // respaldo de los indicadores consolidados del informe.
   const proyectos: FilaProyecto[] = propias
     .map((f) => ({
+      seccion: unidad.nivel === 0 ? claveSeccion(f, unidad) : null,
       proyecto_id: (f.proyecto_id ?? null) as string | null,
       nombre: f.proyecto_nombre as string,
       codigo: (f.proyecto_codigo ?? null) as string | null,
@@ -638,10 +664,7 @@ export function armarReporte(
     //                   (6 de 10 secretarías no tienen ninguna subsecretaría,
     //                    así que la dirección directa es la mayoría)
     //   subsecretaría → la dirección
-    const claveTope =
-      unidad.nivel === 0
-        ? f.subsecretaria_id ?? f.direccion_id ?? f.unidad_id ?? "sin-unidad"
-        : f.direccion_id ?? f.unidad_id ?? "sin-unidad";
+    const claveTope = claveSeccion(f, unidad);
     const nombreTope =
       unidad.nivel === 0 && f.subsecretaria_id
         ? f.subsecretaria_nombre

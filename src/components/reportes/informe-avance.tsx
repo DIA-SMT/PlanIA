@@ -1,420 +1,781 @@
-import { formatFecha } from "@/lib/utils";
-import type { ReporteUnidad } from "@/lib/reporte-trimestral";
-import { agruparPorArea } from "@/lib/aporte-por-area";
+import type {
+  ConteoEstados,
+  FilaProyecto,
+  FilaReporte,
+  ReporteUnidad,
+} from "@/lib/reporte-trimestral";
 import type { aportesPorAmbito } from "@/lib/plan-rector-comun";
 
-/** El Plan Rector de los proyectos del área: el punto 4 del informe (13.10). */
+/** El Plan Rector de los proyectos del área: el último bloque del informe (13.10). */
 export type PlanRectorDelInforme = ReturnType<typeof aportesPorAmbito> & {
   /** Proyectos del área imputados al Plan Rector. */
   imputados: number;
 };
 
 /**
- * INFORME DE AVANCE DE LA PLANIFICACIÓN OPERATIVA ANUAL — 18.09, párrafos 956
- * a 1013.
+ * INFORME DE AVANCE — formato del 04.12.
  *
- * Reemplaza a los dos modelos del 15.09 ("Informe Ejecutivo de Seguimiento y
- * Desempeño" y "Informe de Seguimiento de Gestión"). Es UNO SOLO: el documento
- * que mandaron transcribe un único informe donde los rótulos cambian según
- * quién lo genere —"la Secretaría / Subsecretaría / Dirección (depende quien
- * genere el informe)"—, así que eso es lo que se hizo.
+ * "Necesitamos cambiar el formato de lectura y descarga de los reportes que se
+ * emiten desde PlanIA". Mandaron de modelo un PDF de la Subsecretaría de
+ * Gestión Estratégica y Documentación (datos de ejemplo) y se copia su forma:
  *
- * Tres secciones y nada más. Se van, porque el modelo nuevo no las tiene: el
- * Anexo I metodológico, las dos secciones que redactaba Planificación, la
- * comparación contra el municipio o la subsecretaría, los indicadores clave,
- * la completitud de metas e indicadores y la aclaración sobre la fecha de los
- * datos, que pidieron "ELIMINAR COMPLETO" (párrafo 967).
+ *   - Una PORTADA por área: velocímetro con el avance promedio, la barra de
+ *     estados, la "Lectura de gestión" y las "Prioridades para el próximo
+ *     seguimiento".
+ *   - Después, TARJETAS de a diez por hoja: primero "Proyectos pendientes"
+ *     (sin iniciar, en ejecución de menor a mayor avance, sin datos) y después
+ *     "Proyectos finalizados".
+ *   - Cada hoja con el encabezado de la ciudad, la secretaría y el año del POA,
+ *     y el pie "San Miguel de Tucumán / Seguimiento de gestión  N / M".
+ *
+ * Lo que el modelo no tenía y se pidió en el mismo mensaje: "que el documento
+ * emitido por el sistema muestre a todas las subsecretarías y direcciones que
+ * contenga una secretaría, siempre de forma jerárquica". Por eso:
+ *
+ *   - El informe de SECRETARÍA abre con la portada de toda la secretaría y el
+ *     "Avance por área" (subsecretarías, sus direcciones y departamentos, las
+ *     direcciones directas y los proyectos propios). Después repite el bloque
+ *     del modelo —portada, pendientes, finalizados— para cada subsecretaría y
+ *     cada dirección directa, en el orden de la estructura.
+ *   - El de SUBSECRETARÍA es el modelo tal cual, más el avance de cada una de
+ *     sus direcciones.
+ *   - El de DIRECCIÓN es el modelo tal cual.
+ *
+ * Las hojas se arman acá, con alto fijo de A4, y no las corta el navegador al
+ * imprimir: es la única forma de repetir el encabezado y numerar "N / M".
+ *
+ * Los colores son los del modelo y no los del semáforo de la pantalla: sin
+ * iniciar va en amarillo, en ejecución en celeste y finalizado en azul.
  */
 
-const ORDINAL = ["", "Primer", "Segundo", "Tercer", "Cuarto"];
+// ---------------------------------------------------------------------------
+// Fechas y textos
+// ---------------------------------------------------------------------------
 
-/** Cómo se nombra el área según su nivel, para los rótulos del texto. */
-function rotulos(nivel: number) {
-  if (nivel === 0) return { titulo: "SECRETARÍA", el: "la Secretaría" };
-  if (nivel === 1) return { titulo: "SUBSECRETARÍA", el: "la Subsecretaría" };
-  return { titulo: "DIRECCIÓN", el: "la Dirección" };
+const MESES = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+];
+
+function partesFecha(f: string) {
+  const [y, m, d] = f.slice(0, 10).split("-").map(Number);
+  return { y, m, d };
 }
+/** "3 de diciembre de 2026" */
+function fechaLarga(f: string) {
+  const { y, m, d } = partesFecha(f);
+  return `${d} de ${MESES[m - 1]} de ${y}`;
+}
+/** "3/12/2026" */
+function fechaCorta(f: string) {
+  const { y, m, d } = partesFecha(f);
+  return `${d}/${m}/${y}`;
+}
+
+const plural = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios);
+
+/**
+ * "A; B" con los dos primeros nombres, para las prioridades. Sin repetir: hay
+ * proyectos con el mismo nombre en dos direcciones.
+ */
+const primeros = (ps: FilaProyecto[], n = 2) =>
+  [...new Set(ps.map((p) => p.nombre))].slice(0, n).join("; ");
+
+// ---------------------------------------------------------------------------
+// Secciones y hojas
+// ---------------------------------------------------------------------------
+
+/** Un renglón del "Avance por área": una unidad del árbol, con su sangría. */
+interface FilaArea {
+  clave: string;
+  nombre: string;
+  nivel: number;
+  conteo: ConteoEstados;
+}
+
+/** Un área del informe: lo que lleva una portada y sus tarjetas. */
+interface Seccion {
+  clave: string;
+  nombre: string;
+  /** La línea debajo del título: de quién depende el área. */
+  contexto: string | null;
+  conteo: ConteoEstados;
+  proyectos: FilaProyecto[];
+  /** El árbol de lo que cuelga del área. Vacío = no hay nada que desglosar. */
+  areas: FilaArea[];
+  /** false = la portada sola, las tarjetas van en las secciones de abajo. */
+  conTarjetas: boolean;
+}
+
+type Hoja =
+  | { tipo: "portada"; seccion: Seccion; areasEnPortada: boolean }
+  | { tipo: "areas"; seccion: Seccion; filas: FilaArea[]; desde: number; total: number }
+  | {
+      tipo: "tarjetas";
+      seccion: Seccion;
+      grupo: "pendientes" | "finalizados";
+      items: FilaProyecto[];
+      desde: number;
+      total: number;
+    }
+  | { tipo: "plan-rector" };
+
+const POR_HOJA = 10;
+const AREAS_POR_HOJA = 22;
+
+function aplanar(filas: FilaReporte[], nivel = 0): FilaArea[] {
+  return filas.flatMap((f) => [
+    { clave: `${nivel}-${f.unidad_id ?? f.nombre}`, nombre: f.nombre, nivel, conteo: f },
+    ...aplanar(f.hijos, nivel + 1),
+  ]);
+}
+
+function trozos<T>(xs: T[], n: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+  return out;
+}
+
+/** Orden del modelo: sin iniciar por nombre, en ejecución de menor a mayor, sin datos al final. */
+const RANGO: Record<FilaProyecto["estado"], number> = { rojo: 0, amarillo: 1, sin_datos: 2, verde: 3 };
+function ordenPendientes(a: FilaProyecto, b: FilaProyecto) {
+  return (
+    RANGO[a.estado] - RANGO[b.estado] ||
+    (a.estado === "amarillo" ? (a.pct ?? 0) - (b.pct ?? 0) : 0) ||
+    a.nombre.localeCompare(b.nombre, "es")
+  );
+}
+const porNombre = (a: FilaProyecto, b: FilaProyecto) => a.nombre.localeCompare(b.nombre, "es");
+
+interface Prioridad {
+  titulo: string;
+  texto: string;
+}
+
+/** Las "Prioridades para el próximo seguimiento", armadas con los datos del área. */
+function prioridades(proyectos: FilaProyecto[]): Prioridad[] {
+  const out: Prioridad[] = [];
+  const sinIniciar = proyectos.filter((p) => p.estado === "rojo").sort(porNombre);
+  const enEjecucion = proyectos
+    .filter((p) => p.estado === "amarillo")
+    .sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0) || porNombre(a, b));
+  const sinDatos = proyectos.filter((p) => p.estado === "sin_datos").sort(porNombre);
+
+  if (sinIniciar.length > 0) {
+    const n = sinIniciar.length;
+    out.push({
+      titulo: "Definir inicio o reprogramación",
+      texto:
+        n === 1
+          ? `1 proyecto figura al 0%: ${sinIniciar[0].nombre}. Confirmar vigencia y definir el primer hito o registrar la reprogramación.`
+          : `${n} proyectos figuran al 0%. Entre ellos: ${primeros(sinIniciar)}. Confirmar vigencia y definir el primer hito o registrar la reprogramación.`,
+    });
+  }
+
+  if (enEjecucion.length > 0) {
+    const menor = enEjecucion[0];
+    const mayor = enEjecucion[enEjecucion.length - 1];
+    out.push({
+      titulo: "Precisar los hitos de los proyectos en ejecución",
+      texto:
+        enEjecucion.length === 1
+          ? `${menor.nombre} registra ${menor.pct ?? 0}% de avance. Confirmar el próximo hito y la fecha prevista de cierre.`
+          : `${menor.nombre} registra ${menor.pct ?? 0}% de avance. El más cercano al cierre es ${mayor.nombre} (${mayor.pct ?? 0}%). Confirmar el próximo hito y la fecha prevista de cierre.`,
+    });
+  }
+
+  if (sinDatos.length > 0) {
+    const n = sinDatos.length;
+    out.push({
+      titulo: "Registrar el avance",
+      texto:
+        n === 1
+          ? `1 proyecto no tiene avance registrado: ${sinDatos[0].nombre}. Cargar el avance en PlanIA para que entre en el promedio.`
+          : `${n} proyectos no tienen avance registrado. Entre ellos: ${primeros(sinDatos)}. Cargar el avance en PlanIA para que entren en el promedio.`,
+    });
+  }
+
+  if (out.length === 0 && proyectos.length > 0) {
+    out.push({
+      titulo: "Sostener los resultados",
+      texto: "Todos los proyectos del área figuran finalizados. No quedan pendientes para el próximo seguimiento.",
+    });
+  }
+  return out;
+}
+
+/**
+ * Cuántos renglones del "Avance por área" entran en la portada, debajo de las
+ * prioridades. Es una cuenta de alto en px de la hoja (A4 = 1123 px), medida
+ * sobre el informe impreso y con margen: las prioridades ocupan hasta 84 px
+ * cada una, un renglón de área 36, y un título de dos líneas suma 38. Lo que no
+ * entra va a hojas propias.
+ */
+function areasQueEntranEnPortada(nPrioridades: number, tituloLargo: boolean) {
+  const ocupado = 600 + (tituloLargo ? 38 : 0) + 84 * nPrioridades;
+  const libre = 1040 - ocupado - 40 /* título "Avance por área" */ - 40; /* fuente */
+  return Math.max(0, Math.floor(libre / 36));
+}
+
+function hojasDeSeccion(s: Seccion): Hoja[] {
+  const hojas: Hoja[] = [];
+  const nPri = Math.max(1, prioridades(s.proyectos).length);
+  const tituloLargo = s.nombre.length > 40;
+  const areasEnPortada =
+    s.areas.length > 0 && s.areas.length <= areasQueEntranEnPortada(nPri, tituloLargo);
+  hojas.push({ tipo: "portada", seccion: s, areasEnPortada });
+
+  if (s.areas.length > 0 && !areasEnPortada) {
+    trozos(s.areas, AREAS_POR_HOJA).forEach((filas, i) =>
+      hojas.push({ tipo: "areas", seccion: s, filas, desde: i * AREAS_POR_HOJA, total: s.areas.length })
+    );
+  }
+
+  if (!s.conTarjetas) return hojas;
+
+  const pendientes = s.proyectos.filter((p) => p.estado !== "verde").sort(ordenPendientes);
+  const finalizados = s.proyectos.filter((p) => p.estado === "verde").sort(porNombre);
+  for (const [grupo, lista] of [
+    ["pendientes", pendientes],
+    ["finalizados", finalizados],
+  ] as const) {
+    trozos(lista, POR_HOJA).forEach((items, i) =>
+      hojas.push({ tipo: "tarjetas", seccion: s, grupo, items, desde: i * POR_HOJA, total: lista.length })
+    );
+  }
+  return hojas;
+}
+
+/** Las secciones del informe, en el orden de la estructura. */
+function secciones(reporte: ReporteUnidad): Seccion[] {
+  const u = reporte.unidad!;
+  const contextoPrincipal =
+    u.nivel === 0
+      ? "Municipalidad de San Miguel de Tucumán"
+      : u.nivel === 1
+        ? reporte.ruta.secretaria
+        : [reporte.ruta.subsecretaria, reporte.ruta.secretaria].filter(Boolean).join(" · ") || null;
+
+  // Una secretaría con más de un área se abre en una sección por área. Con una
+  // sola, la sección del área repetiría la portada entera: las tarjetas van en
+  // la principal.
+  const abrePorArea = u.nivel === 0 && reporte.filas.length > 1;
+
+  const principal: Seccion = {
+    clave: u.id,
+    nombre: u.nombre,
+    contexto: contextoPrincipal,
+    conteo: reporte.totalUnidad,
+    proyectos: reporte.proyectos,
+    areas: aplanar(reporte.filas),
+    conTarjetas: !abrePorArea,
+  };
+  // Un desglose de un renglón solo repite el total.
+  if (principal.areas.length === 1) principal.areas = [];
+
+  if (!abrePorArea) return [principal];
+
+  return [
+    principal,
+    ...reporte.filas.map((f) => {
+      const areas = aplanar(f.hijos);
+      return {
+        clave: f.unidad_id ?? f.nombre,
+        nombre: f.nombre,
+        contexto: u.nombre,
+        conteo: f,
+        proyectos: reporte.proyectos.filter((p) => p.seccion === f.unidad_id),
+        areas: areas.length === 1 ? [] : areas,
+        conTarjetas: true,
+      };
+    }),
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// El informe
+// ---------------------------------------------------------------------------
 
 export function InformeAvance({
   reporte,
-  trimestre,
   anio,
   emitidoEl,
   planRector = null,
 }: {
   reporte: ReporteUnidad;
-  trimestre: number;
   anio: number;
   emitidoEl: string;
-  /** null = no se pudo leer el Plan Rector: el punto 4 no sale. */
+  /** null = no se pudo leer el Plan Rector: esa hoja no sale. */
   planRector?: PlanRectorDelInforme | null;
 }) {
-  const t = reporte.totalUnidad;
-  const nivel = reporte.unidad?.nivel ?? 0;
-  const r = rotulos(nivel);
-  const pctDe = (n: number) => (t.proyectos === 0 ? 0 : Math.round((n / t.proyectos) * 100));
+  if (!reporte.unidad) return null;
+  const u = reporte.unidad;
 
-  // El grado de avance: el promedio del avance de cada proyecto, sin los que no
-  // tienen datos. Ya viene calculado en `t.pct` por `promedioDeProyectos`, la
-  // misma funcion que usa el velocimetro del Panel con su medida por defecto.
-  const avance = t.pct;
-  // Los que entran en el promedio: los sin datos quedan afuera.
-  const evaluables = t.proyectos - t.sin_datos;
+  const fecha = reporte.corte ? reporte.corte.fecha_corte : emitidoEl;
+  const esCorte = reporte.corte != null;
+  const ctx: Contexto = {
+    secretaria: (u.nivel === 0 ? u.nombre : reporte.ruta.secretaria) ?? u.nombre,
+    anio,
+    fecha,
+    esCorte,
+  };
 
-  // El punto 3 por área, con lo que aporta cada una (06.10).
-  const grupos = agruparPorArea(reporte.proyectos, avance);
-  const porArea = grupos.length > 1;
-
-  const filas = [
-    { icono: "🟢", nombre: "Finalizados", cantidad: t.finalizados },
-    { icono: "🟡", nombre: "En ejecución", cantidad: t.en_ejecucion },
-    { icono: "🔴", nombre: "No iniciados", cantidad: t.no_iniciados },
-    { icono: "⚪", nombre: "Sin datos", cantidad: t.sin_datos },
-  ];
+  const hojas: Hoja[] = secciones(reporte).flatMap(hojasDeSeccion);
+  if (planRector && reporte.proyectos.length > 0) hojas.push({ tipo: "plan-rector" });
+  const total = hojas.length;
 
   return (
-    <article className="hoja space-y-6">
-      {/* ---------- Encabezado ---------- */}
-      <header className="space-y-3 border-b border-border pb-4">
-        <div>
-          <h1 className="text-xl font-bold text-foreground leading-tight uppercase">
-            Informe de Avance de la Planificación Operativa Anual
-          </h1>
-          <p className="text-[11px] text-muted mt-0.5">
-            Sistema de Planificación Estratégica y Monitoreo Municipal — SIPEM
-          </p>
-          <p className="text-sm font-semibold text-primary mt-1">
-            {ORDINAL[trimestre] ?? ""} trimestre {anio}
-          </p>
-        </div>
-
-        {/* Las tres líneas del modelo, siempre las tres. La que no aplica queda
-            con una raya: el informe de una Secretaría igual dice "Dirección: —",
-            que es como está escrito en el documento. */}
-        <dl className="space-y-1 text-xs">
-          {[
-            { rotulo: "Secretaría", valor: nivel === 0 ? reporte.unidad?.nombre : reporte.ruta.secretaria },
-            { rotulo: "Subsecretaría", valor: nivel === 1 ? reporte.unidad?.nombre : reporte.ruta.subsecretaria },
-            { rotulo: "Dirección", valor: nivel >= 2 ? reporte.unidad?.nombre : null },
-            {
-              rotulo: "Fecha de corte",
-              valor: formatFecha(reporte.corte ? reporte.corte.fecha_corte : emitidoEl),
-            },
-          ].map((f) => (
-            <div key={f.rotulo} className="flex gap-2">
-              <dt className="text-muted shrink-0 w-28">{f.rotulo}:</dt>
-              <dd className="text-foreground font-medium">{f.valor ?? "—"}</dd>
-            </div>
-          ))}
-        </dl>
-      </header>
-
-      {/* ---------- 1 ---------- */}
-      <section className="space-y-2">
-        <h2 className="text-base font-bold text-foreground">
-          1. Desempeño de la {r.titulo.toLowerCase()} en el contexto municipal
-        </h2>
-        {/* DE DONDE SALE ESTE NUMERO. Cambio tres veces; esta es la historia.
-
-            16.09: el promedio del avance de cada proyecto, sin los que no tienen
-            datos. Es la regla del Anexo metodologico del propio cliente.
-
-            21.09: "aquí debería estar el 66 % que dice el panel ejecutivo". Se
-            paso al conteo del Panel —finalizados + en ejecucion sobre el total—
-            para que los dos dijeran lo mismo.
-
-            05.10: el informe de Ambiente dijo 98 % y la respuesta fue "es
-            imposible que vayan un 98 % porque estamos en septiembre". Era
-            cierto: el conteo cuenta un proyecto en ejecucion como si estuviera
-            terminado, y los 40 de Ambiente van por la mitad. Se vuelve al
-            promedio: Ambiente pasa de 98 % a 60 %, el municipio de 67 % a 56 %.
-            Los sin datos siguen afuera: "no deben sumar nada, es como si no
-            existieran".
-
-            Lo que NO cambio desde el 21.09 es que Panel e informe sean la misma
-            cuenta ("deben ser iguales", 05.10). Por eso este numero no se
-            recalcula aca: es `t.pct`, la salida de `promedioDeProyectos`, la
-            misma funcion que usa el velocimetro del Panel. */}
-        <p className="text-xs text-foreground/90 leading-relaxed">
-          De acuerdo con los registros disponibles en SIPEM al momento del corte, {r.el}{" "}
-          presenta un avance del{" "}
-          <strong className="tabular-nums">{avance != null ? `${avance} %` : "—"}</strong>, que
-          corresponde al promedio del avance de cada uno de sus proyectos
-          {t.proyectos > 0 &&
-            (t.sin_datos === 0 ? (
-              <>
-                {" "}
-                (<span className="tabular-nums">{t.proyectos}</span>{" "}
-                {t.proyectos === 1 ? "proyecto" : "proyectos"})
-              </>
-            ) : (
-              <>
-                {" "}
-                con datos cargados (<span className="tabular-nums">{evaluables}</span> de{" "}
-                <span className="tabular-nums">{t.proyectos}</span>; los que todavía no tienen
-                datos no entran en el cálculo)
-              </>
-            ))}
-          .
-        </p>
-      </section>
-
-      {/* ---------- 2 ---------- */}
-      <section className="space-y-2">
-        <h2 className="text-base font-bold text-foreground">2. Estado general de los proyectos</h2>
-        <p className="text-xs text-foreground/90 leading-relaxed">
-          {r.el.charAt(0).toUpperCase() + r.el.slice(1)} registra{" "}
-          <strong className="tabular-nums">{t.proyectos}</strong> proyectos en SIPEM. El estado
-          de avance de cada uno de los proyectos es el siguiente:
-        </p>
-
-        <div className="tabla-envoltorio">
-          <table className="tabla-reporte">
-            <thead>
-              <tr>
-                <th className="izq">Estado</th>
-                <th>Cantidad</th>
-                <th>Porcentaje</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filas.map((f) => (
-                <tr key={f.nombre}>
-                  <td className="izq">
-                    {f.icono} {f.nombre}
-                  </td>
-                  <td className="num">{f.cantidad}</td>
-                  <td className="num">{pctDe(f.cantidad)} %</td>
-                </tr>
-              ))}
-              <tr className="font-semibold">
-                <td className="izq">TOTAL</td>
-                <td className="num">{t.proyectos}</td>
-                <td className="num">100 %</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <ul className="text-xs text-foreground/90 space-y-0.5">
-          {filas.map((f) => (
-            <li key={f.nombre}>
-              Los proyectos {f.nombre.toLowerCase()} representan el{" "}
-              <strong className="tabular-nums">{pctDe(f.cantidad)} %</strong> del total
-              registrado.
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {/* ---------- 3 ---------- */}
-      <section className="space-y-2">
-        <h2 className="text-base font-bold text-foreground">3. Detalle de proyectos</h2>
-        <p className="text-xs text-foreground/90 leading-relaxed">
-          En el siguiente apartado se puede visualizar el nombre y el estado de cada uno de los
-          proyectos de su {r.titulo.toLowerCase()}.
-        </p>
-
-        {reporte.proyectos.length === 0 ? (
-          <p className="text-sm text-muted border border-border rounded-lg px-3 py-4 text-center">
-            No hay proyectos cargados en SIPEM para esta área al momento del corte.
-          </p>
-        ) : (
-          <>
-            {porArea && (
-              <p className="text-xs text-foreground/90 leading-relaxed">
-                Los proyectos están agrupados por área. Al final de cada una figura su avance y
-                cuántos puntos aporta al avance de {r.el}: los aportes de todas las áreas suman el{" "}
-                <strong className="tabular-nums">{avance != null ? `${avance} %` : "—"}</strong> del
-                punto 1. Los proyectos sin datos no aportan ni restan.
-              </p>
-            )}
-            <div className="tabla-envoltorio">
-              <table className="tabla-reporte">
-                <thead>
-                  <tr>
-                    <th className="izq">Proyecto</th>
-                    <th className="izq">Dirección responsable</th>
-                    <th>Estado</th>
-                    <th>Avance</th>
-                  </tr>
-                </thead>
-                {/* 06.10: un tbody por área, con una línea de color arriba y el
-                    aporte abajo. Cuando hay un área sola —el informe de una
-                    dirección— el agrupado no dice nada y la tabla queda como
-                    estaba. */}
-                {grupos.map((g) => (
-                  <tbody key={g.nombre} className={porArea ? "grupo-area" : undefined}>
-                    {g.proyectos.map((p, i) => (
-                      <tr key={`${p.codigo ?? p.nombre}-${i}`}>
-                        <td className="izq">{p.nombre}</td>
-                        <td className="izq">{p.unidad_nombre ?? "—"}</td>
-                        <td>{ESTADO[p.estado] ?? p.estado}</td>
-                        <td className="num">{p.pct != null ? `${p.pct}%` : "—"}</td>
-                      </tr>
-                    ))}
-                    {porArea && (
-                      <tr className="subtotal-area">
-                        <td className="izq" colSpan={4}>
-                          {g.nombre}: {g.proyectos.length}{" "}
-                          {g.proyectos.length === 1 ? "proyecto" : "proyectos"}
-                          {g.pct == null ? (
-                            <> · sin datos, no entra en el cálculo</>
-                          ) : (
-                            <>
-                              {" "}
-                              · avance propio <span className="tabular-nums">{g.pct} %</span>
-                              {g.aporte != null && avance != null && (
-                                <>
-                                  {" "}
-                                  · aporta{" "}
-                                  <strong className="tabular-nums">
-                                    {g.aporte} {g.aporte === 1 ? "punto" : "puntos"}
-                                  </strong>{" "}
-                                  de los <span className="tabular-nums">{avance}</span> de {r.el}
-                                </>
-                              )}
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                ))}
-                {porArea && (
-                  <tbody>
-                    <tr className="total">
-                      <td className="izq" colSpan={3}>
-                        Avance de {r.el} (suma de los aportes)
-                      </td>
-                      <td className="num">{avance != null ? `${avance}%` : "—"}</td>
-                    </tr>
-                  </tbody>
-                )}
-              </table>
-            </div>
-          </>
-        )}
-      </section>
-
-      {/* ---------- 4 ---------- */}
-      {/* 13.10: "en los reportes también debería salir el grado de cumplimiento
-          del Plan Rector porque se lo está midiendo". Es el de los proyectos de
-          esta área, con la cuenta del Plan Rector: los sin datos y los no
-          iniciados no entran en el promedio. Puede dar distinto que el punto 1
-          para arriba o para abajo —mide solo los imputados y no cuenta los no
-          iniciados, que el punto 1 cuenta como 0 %— y el texto lo dice. Medido
-          el 14.10: Ambiente 60 y 61, Servicios Públicos 24 y 48, Ingresos 78 y
-          71. */}
-      {planRector && reporte.proyectos.length > 0 && (
-        <PuntoPlanRector pr={planRector} el={r.el} anio={anio} totalProyectos={t.proyectos} />
-      )}
-
-      <footer className="border-t border-border pt-3 text-[10px] text-muted">
-        <p>
-          Generado desde SIPEM
-          {reporte.corte
-            ? ` sobre la foto de corte del ${formatFecha(reporte.corte.fecha_corte)}`
-            : " con los datos del día de la consulta"}
-          . Dirección de Planificación Estratégica · Municipalidad de San Miguel de Tucumán.
-        </p>
-      </footer>
-    </article>
+    <div className="informe">
+      {hojas.map((h, i) => (
+        <HojaA4 key={i} ctx={ctx} numero={i + 1} total={total}>
+          {h.tipo === "portada" && (
+            <Portada ctx={ctx} seccion={h.seccion} areasEnPortada={h.areasEnPortada} />
+          )}
+          {h.tipo === "areas" && <HojaAreas ctx={ctx} {...h} />}
+          {h.tipo === "tarjetas" && <HojaTarjetas ctx={ctx} {...h} />}
+          {h.tipo === "plan-rector" && planRector && (
+            <HojaPlanRector
+              pr={planRector}
+              area={u.nombre}
+              anio={anio}
+              totalProyectos={reporte.totalUnidad.proyectos}
+            />
+          )}
+        </HojaA4>
+      ))}
+    </div>
   );
 }
 
-/** Los mismos rótulos con emoji que usa el modelo del documento. */
-const ESTADO: Record<string, string> = {
-  verde: "🟢 Finalizado",
-  amarillo: "🟡 En ejecución",
-  rojo: "🔴 No iniciado",
-  sin_datos: "⚪ Sin datos",
+interface Contexto {
+  secretaria: string;
+  anio: number;
+  fecha: string;
+  esCorte: boolean;
+}
+
+function HojaA4({
+  ctx,
+  numero,
+  total,
+  children,
+}: {
+  ctx: Contexto;
+  numero: number;
+  total: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="inf-hoja">
+      <div className="inf-franja" aria-hidden />
+      <header className="inf-cabecera">
+        <div className="inf-marca">
+          {/* eslint-disable-next-line @next/next/no-img-element -- next/image carga diferido y al imprimir puede salir sin logo */}
+          <img src="/logos/logoMuni-sm.png" alt="" className="inf-marca-icono" />
+          <div>
+            <p className="inf-marca-ciudad">CIUDAD</p>
+            <p className="inf-marca-nombre">San Miguel de Tucumán</p>
+          </div>
+        </div>
+        <div className="inf-cabecera-der">
+          <p className="inf-cabecera-sec">{ctx.secretaria.toUpperCase()}</p>
+          <p>PLAN OPERATIVO ANUAL {ctx.anio}</p>
+        </div>
+      </header>
+      <div className="inf-cuerpo">{children}</div>
+      <footer className="inf-pie">
+        <span>San Miguel de Tucumán&nbsp;&nbsp;/&nbsp;&nbsp;Seguimiento de gestión</span>
+        <strong>
+          {numero} / {total}
+        </strong>
+      </footer>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Portada
+// ---------------------------------------------------------------------------
+
+function Portada({
+  ctx,
+  seccion: s,
+  areasEnPortada,
+}: {
+  ctx: Contexto;
+  seccion: Seccion;
+  areasEnPortada: boolean;
+}) {
+  const t = s.conteo;
+  const conDatos = t.proyectos - t.sin_datos;
+  const pctFin = t.proyectos === 0 ? 0 : Math.round((t.finalizados / t.proyectos) * 100);
+  const pri = prioridades(s.proyectos);
+
+  return (
+    <>
+      <p className="inf-volanta">
+        INFORME DE AVANCE&nbsp;&nbsp;/&nbsp;&nbsp;
+        {ctx.esCorte ? "CORTE" : "DATOS AL"} {fechaLarga(ctx.fecha).toUpperCase()}
+      </p>
+      <h1 className="inf-titulo-portada">{s.nombre}</h1>
+      {s.contexto && <p className="inf-contexto">{s.contexto}</p>}
+
+      <div className="inf-caja-avance">
+        <Velocimetro pct={t.pct} />
+        <div className="inf-caja-texto">
+          <p className="inf-caja-rotulo">AVANCE PROMEDIO DE LA CARTERA</p>
+          <p className="inf-caja-detalle">
+            {t.proyectos === 0
+              ? "El área no tiene proyectos cargados en PlanIA."
+              : `${conDatos} de ${t.proyectos} ${plural(t.proyectos, "proyecto", "proyectos")} con datos. El promedio excluye los proyectos que no tienen avance registrado.`}
+          </p>
+          <BarraEstados conteo={t} alto={13} />
+          <p className="inf-caja-leyenda">
+            {t.finalizados} {plural(t.finalizados, "finalizado", "finalizados")} / {t.en_ejecucion} en
+            ejecución / {t.no_iniciados} sin iniciar / {t.sin_datos} sin datos
+          </p>
+        </div>
+      </div>
+
+      <h2 className="inf-h2">Lectura de gestión</h2>
+      <p className="inf-parrafo">
+        {t.proyectos === 0 ? (
+          "No hay proyectos para leer en este corte."
+        ) : (
+          <>
+            {t.finalizados} de {t.proyectos} {plural(t.proyectos, "proyecto", "proyectos")}{" "}
+            {plural(t.finalizados, "está finalizado", "están finalizados")} ({pctFin}%).{" "}
+            {t.en_ejecucion} en ejecución.{" "}
+            {t.no_iniciados} {plural(t.no_iniciados, "figura", "figuran")} sin iniciar.
+            {t.sin_datos > 0 && (
+              <>
+                {" "}
+                {t.sin_datos} sin avance registrado.
+              </>
+            )}
+          </>
+        )}
+      </p>
+
+      {pri.length > 0 && (
+        <>
+          <h2 className="inf-h2 inf-h2-junto">Prioridades para el próximo seguimiento</h2>
+          <ol className="inf-prioridades">
+            {pri.map((p, i) => (
+              <li key={p.titulo}>
+                <span className="inf-prioridad-num">{String(i + 1).padStart(2, "0")}</span>
+                <div>
+                  <p className="inf-prioridad-titulo">{p.titulo}</p>
+                  <p className="inf-prioridad-texto">{p.texto}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+
+      {areasEnPortada && (
+        <>
+          <h2 className="inf-h2 inf-h2-junto">Avance por área</h2>
+          <ListaAreas filas={s.areas} />
+        </>
+      )}
+
+      <p className="inf-fuente">
+        Fuente: PlanIA, POA {ctx.anio}. {ctx.esCorte ? "Corte del" : "Datos al"} {fechaLarga(ctx.fecha)}.
+        El porcentaje refleja avance registrado.
+      </p>
+    </>
+  );
+}
+
+/** El velocímetro del modelo: arco amarillo, celeste y azul, con la aguja en el avance. */
+function Velocimetro({ pct }: { pct: number | null }) {
+  const cx = 100;
+  const cy = 100;
+  const r = 78;
+  const punto = (t: number, radio = r) => {
+    const a = Math.PI * (1 - t);
+    return [cx + radio * Math.cos(a), cy - radio * Math.sin(a)] as const;
+  };
+  const arco = (desde: number, hasta: number) => {
+    const [x1, y1] = punto(desde);
+    const [x2, y2] = punto(hasta);
+    return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+  };
+  const t = Math.max(0, Math.min(100, pct ?? 0)) / 100;
+  const [ax, ay] = punto(t, r - 24);
+
+  return (
+    <div className="inf-velocimetro">
+      <svg viewBox="0 0 200 112" width="200" height="112" aria-hidden>
+        <path d={arco(0, 0.33)} stroke="var(--inf-amarillo)" strokeWidth="13" fill="none" />
+        <path d={arco(0.335, 0.665)} stroke="var(--inf-celeste)" strokeWidth="13" fill="none" />
+        <path d={arco(0.67, 1)} stroke="var(--inf-azul)" strokeWidth="13" fill="none" />
+        {pct != null && (
+          <line
+            x1={cx}
+            y1={cy}
+            x2={ax}
+            y2={ay}
+            stroke="var(--inf-tinta)"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+          />
+        )}
+        <circle cx={cx} cy={cy} r="6.5" fill="var(--inf-tinta)" />
+      </svg>
+      <div className="inf-velocimetro-escala">
+        <span>0%</span>
+        <span>100%</span>
+      </div>
+      <p className="inf-velocimetro-valor">{pct != null ? `${pct}%` : "s/d"}</p>
+    </div>
+  );
+}
+
+/** La barra apilada de estados: finalizados, en ejecución, sin iniciar, sin datos. */
+function BarraEstados({ conteo: t, alto }: { conteo: ConteoEstados; alto: number }) {
+  const tramos = [
+    { n: t.finalizados, color: "var(--inf-azul)" },
+    { n: t.en_ejecucion, color: "var(--inf-celeste)" },
+    { n: t.no_iniciados, color: "var(--inf-amarillo)" },
+    { n: t.sin_datos, color: "var(--inf-gris)" },
+  ];
+  return (
+    <div className="inf-barra-estados" style={{ height: alto }}>
+      {t.proyectos === 0 ? (
+        <span style={{ flex: 1, background: "var(--inf-pista)" }} />
+      ) : (
+        tramos
+          .filter((x) => x.n > 0)
+          .map((x) => <span key={x.color} style={{ flex: x.n, background: x.color }} />)
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Avance por área
+// ---------------------------------------------------------------------------
+
+function ListaAreas({ filas }: { filas: FilaArea[] }) {
+  return (
+    <div className="inf-areas">
+      {filas.map((f) => (
+        <div key={f.clave} className={`inf-area inf-area-n${Math.min(f.nivel, 2)}`}>
+          <div className="inf-area-nombre">
+            <span>{f.nombre}</span>
+            <span className="inf-area-cuenta">
+              {f.conteo.proyectos} {plural(f.conteo.proyectos, "proyecto", "proyectos")}
+            </span>
+          </div>
+          <BarraEstados conteo={f.conteo} alto={7} />
+          <span className="inf-area-pct">{f.conteo.pct != null ? `${f.conteo.pct}%` : "s/d"}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function HojaAreas({
+  seccion,
+  filas,
+  desde,
+  total,
+}: {
+  ctx: Contexto;
+  seccion: Seccion;
+  filas: FilaArea[];
+  desde: number;
+  total: number;
+}) {
+  return (
+    <>
+      <p className="inf-volanta inf-volanta-oscura">{seccion.nombre.toUpperCase()}</p>
+      <h1 className="inf-titulo">Avance por área</h1>
+      <p className="inf-contexto">
+        {total > AREAS_POR_HOJA
+          ? `Áreas ${desde + 1} a ${desde + filas.length} de ${total}, en el orden de la estructura.`
+          : "Avance promedio y estado de los proyectos de cada área, en el orden de la estructura."}
+      </p>
+      <div className="inf-separador" />
+      <ListaAreas filas={filas} />
+      <p className="inf-fuente">
+        La barra muestra los proyectos de cada área: finalizados (azul), en ejecución (celeste), sin
+        iniciar (amarillo) y sin datos (gris). El porcentaje es el avance promedio de los proyectos con
+        datos.
+      </p>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Tarjetas
+// ---------------------------------------------------------------------------
+
+const ROTULO: Record<FilaProyecto["estado"], string> = {
+  rojo: "Sin iniciar",
+  amarillo: "En ejecución",
+  verde: "Finalizado",
+  sin_datos: "Sin datos",
+};
+const COLOR: Record<FilaProyecto["estado"], string> = {
+  rojo: "var(--inf-amarillo)",
+  amarillo: "var(--inf-celeste)",
+  verde: "var(--inf-azul)",
+  sin_datos: "var(--inf-gris)",
 };
 
-/** El punto 4: el Plan Rector de los proyectos del área, por ámbito. */
-function PuntoPlanRector({
+function accion(p: FilaProyecto) {
+  if (p.estado === "verde") return "Sin pendiente";
+  if (p.estado === "rojo") return "Definir inicio";
+  if (p.estado === "sin_datos") return "Cargar avance";
+  return `Faltan ${100 - (p.pct ?? 0)} puntos`;
+}
+
+function HojaTarjetas({
+  ctx,
+  seccion,
+  grupo,
+  items,
+  desde,
+  total,
+}: {
+  ctx: Contexto;
+  seccion: Seccion;
+  grupo: "pendientes" | "finalizados";
+  items: FilaProyecto[];
+  desde: number;
+  total: number;
+}) {
+  return (
+    <>
+      <p className="inf-volanta inf-volanta-oscura">{seccion.nombre.toUpperCase()}</p>
+      <h1 className="inf-titulo">
+        {grupo === "pendientes" ? "Proyectos pendientes" : "Proyectos finalizados"}
+      </h1>
+      <p className="inf-contexto">
+        Proyectos {desde + 1} a {desde + items.length} de {total} en esta sección.
+      </p>
+      <div className="inf-tarjetas">
+        {items.map((p, i) => (
+          <article key={`${p.proyecto_id ?? p.nombre}-${i}`} className="inf-tarjeta">
+            <p className="inf-tarjeta-estado">
+              <span className="inf-punto" style={{ background: COLOR[p.estado] }} />
+              {ROTULO[p.estado]}
+            </p>
+            <p className="inf-tarjeta-nombre">{p.nombre}</p>
+            {p.unidad_nombre && <p className="inf-tarjeta-unidad">{p.unidad_nombre}</p>}
+            <div className="inf-tarjeta-avance">
+              <div className="inf-pista">
+                <span
+                  style={{
+                    width: `${Math.max(0, Math.min(100, p.pct ?? 0))}%`,
+                    background: COLOR[p.estado],
+                  }}
+                />
+              </div>
+              <strong>{p.pct != null ? `${p.pct}%` : "—"}</strong>
+            </div>
+            <div className="inf-tarjeta-pie">
+              <span>
+                {p.metas === 0
+                  ? "Sin metas registradas"
+                  : `${p.metas} ${plural(p.metas, "meta registrada", "metas registradas")}`}
+              </span>
+              <strong>{accion(p)}</strong>
+            </div>
+          </article>
+        ))}
+      </div>
+      <p className="inf-fuente">
+        Fuente: PlanIA, {ctx.esCorte ? "corte" : "datos al"} {fechaCorta(ctx.fecha)}. La brecha es la
+        diferencia hasta 100% de avance registrado.
+      </p>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Plan Rector
+// ---------------------------------------------------------------------------
+
+/**
+ * 13.10: "en los reportes también debería salir el grado de cumplimiento del
+ * Plan Rector porque se lo está midiendo". El modelo del 04.12 no lo trae; se
+ * conserva como última hoja, con el mismo estilo, para no perder un pedido que
+ * sigue vigente. Mide solo los proyectos imputados y no cuenta los no
+ * iniciados, así que puede no coincidir con el avance de la portada.
+ */
+function HojaPlanRector({
   pr,
-  el,
+  area,
   anio,
   totalProyectos,
 }: {
   pr: PlanRectorDelInforme;
-  el: string;
+  area: string;
   anio: number;
   totalProyectos: number;
 }) {
   return (
-    <section className="space-y-2">
-      <h2 className="text-base font-bold text-foreground">4. Plan Rector</h2>
+    <>
+      <p className="inf-volanta inf-volanta-oscura">{area.toUpperCase()}</p>
+      <h1 className="inf-titulo">Plan Rector</h1>
       {pr.imputados === 0 ? (
-        <p className="text-xs text-foreground/90 leading-relaxed">
-          Ninguno de los proyectos de {el} está vinculado a un ámbito del Plan Rector.
+        <p className="inf-parrafo">
+          Ninguno de los proyectos del área está vinculado a un ámbito del Plan Rector.
         </p>
       ) : (
         <>
-          <p className="text-xs text-foreground/90 leading-relaxed">
-            De los <strong className="tabular-nums">{totalProyectos}</strong> proyectos de {el},{" "}
-            <strong className="tabular-nums">{pr.imputados}</strong>{" "}
-            {pr.imputados === 1 ? "está vinculado" : "están vinculados"} a ámbitos del Plan Rector.{" "}
-            {pr.total.pct == null ? (
-              <>Ninguno tiene avance registrado todavía.</>
-            ) : (
-              <>
-                Su grado de avance es del{" "}
-                <strong className="tabular-nums">{pr.total.pct} %</strong>: el promedio de los que
-                tienen avance registrado (<span className="tabular-nums">{pr.total.evaluables}</span>{" "}
-                de <span className="tabular-nums">{pr.imputados}</span>). Los proyectos sin datos
-                cargados y los no iniciados no se contabilizan.
-              </>
-            )}
+          <p className="inf-parrafo">
+            De los {totalProyectos} proyectos del área, {pr.imputados}{" "}
+            {plural(pr.imputados, "está vinculado", "están vinculados")} a ámbitos del Plan Rector.{" "}
+            {pr.total.pct == null
+              ? "Ninguno tiene avance registrado todavía."
+              : `Su grado de avance es del ${pr.total.pct}%: el promedio de los que tienen avance registrado (${pr.total.evaluables} de ${pr.imputados}). Los proyectos sin datos cargados y los no iniciados no se contabilizan.`}
           </p>
-
-          <div className="tabla-envoltorio">
-            <table className="tabla-reporte">
-              <thead>
-                <tr>
-                  <th className="izq">Ámbito</th>
-                  <th>Proyectos</th>
-                  <th>Con avance registrado</th>
-                  <th>Avance</th>
-                  <th>Aporte</th>
+          <table className="inf-tabla">
+            <thead>
+              <tr>
+                <th className="izq">Ámbito</th>
+                <th>Proyectos</th>
+                <th>Con avance</th>
+                <th>Avance</th>
+                <th>Aporte</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pr.ambitos.map((a) => (
+                <tr key={a.codigo ?? a.nombre}>
+                  <td className="izq">
+                    {a.codigo && <strong>{a.codigo}</strong>} {a.nombre}
+                  </td>
+                  <td>{a.proyectos}</td>
+                  <td>{a.evaluables}</td>
+                  <td>{a.pct != null ? `${a.pct}%` : "—"}</td>
+                  <td>{a.aporte != null && pr.total.pct != null ? `${a.aporte} pts` : "—"}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {pr.ambitos.map((a) => (
-                  <tr key={a.codigo ?? a.nombre}>
-                    <td className="izq">
-                      {a.codigo && <strong>{a.codigo}</strong>} {a.nombre}
-                    </td>
-                    <td className="num">{a.proyectos}</td>
-                    <td className="num">{a.evaluables}</td>
-                    <td className="num">{a.pct != null ? `${a.pct}%` : "—"}</td>
-                    <td className="num">
-                      {a.aporte != null && pr.total.pct != null ? `${a.aporte} pts` : "—"}
-                    </td>
-                  </tr>
-                ))}
-                <tr className="total">
-                  <td className="izq">TOTAL</td>
-                  <td className="num">{pr.imputados}</td>
-                  <td className="num">{pr.total.evaluables}</td>
-                  <td className="num">{pr.total.pct != null ? `${pr.total.pct}%` : "—"}</td>
-                  <td className="num">{pr.total.pct != null ? `${pr.total.pct} pts` : "—"}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <p className="text-[11px] text-muted leading-relaxed">
-            El aporte de cada ámbito es la parte del grado de avance que ponen sus proyectos: los
-            aportes suman el total. El Plan Rector tiene horizonte al 2030; este porcentaje refleja el avance
-            registrado durante {anio} por los proyectos de la POA vinculados a cada ámbito, no el
-            avance del Plan Rector hacia 2030. Puede no coincidir con el del punto 1: acá entran solo
-            los proyectos vinculados al Plan Rector, y los no iniciados, que el punto 1 cuenta como 0
-            %, no se contabilizan.
+              ))}
+              <tr className="total">
+                <td className="izq">TOTAL</td>
+                <td>{pr.imputados}</td>
+                <td>{pr.total.evaluables}</td>
+                <td>{pr.total.pct != null ? `${pr.total.pct}%` : "—"}</td>
+                <td>{pr.total.pct != null ? `${pr.total.pct} pts` : "—"}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="inf-fuente">
+            El aporte de cada ámbito es la parte del grado de avance que ponen sus proyectos: los aportes
+            suman el total. El Plan Rector tiene horizonte al 2030; este porcentaje refleja el avance
+            registrado durante {anio} por los proyectos de la POA vinculados a cada ámbito. Puede no
+            coincidir con el avance de la portada: acá entran solo los proyectos vinculados al Plan
+            Rector, y los no iniciados no se contabilizan.
           </p>
         </>
       )}
-    </section>
+    </>
   );
 }
