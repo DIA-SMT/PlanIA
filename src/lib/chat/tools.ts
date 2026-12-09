@@ -291,11 +291,13 @@ export async function obtenerResumenArea(params: { unidad_id: string }) {
   const allIds = await idsDelArbol(supabase, params.unidad_id);
 
   // Para LISTAR las áreas que dependen de ella, los hijos directos, que es lo
-  // que el campo `direcciones` quiere decir.
+  // que el campo `direcciones` quiere decir. Solo las activas, como los
+  // selectores: si no, nombraba las Direcciones de Despacho desactivadas (070).
   const { data: hijos } = await supabase
     .from("unidad_organizacional")
     .select("id, nombre_corto")
-    .eq("parent_id", params.unidad_id);
+    .eq("parent_id", params.unidad_id)
+    .eq("activa", true);
 
   const { data: proyectos } = await supabase
     .from("proyecto")
