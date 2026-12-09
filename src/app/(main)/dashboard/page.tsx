@@ -10,7 +10,8 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { GaugeCumplimiento } from "@/components/ui/gauge-cumplimiento";
 import { MedidaSelector } from "@/components/dashboard/medida-selector";
 import { PeriodoSelector } from "@/components/dashboard/periodo-selector";
-import { ANIO_POA } from "@/lib/poa-2027";
+import { ANIO_POA, getVistaPreviaPoa, type AreaVistaPrevia } from "@/lib/poa-2027";
+import { VistaPreviaPoa } from "@/components/dashboard/vista-previa-poa";
 import { EstadoProyectos } from "@/components/dashboard/estado-proyectos";
 import { ProyectoCard } from "@/components/dashboard/proyecto-card";
 import { FilterBar } from "@/components/dashboard/filter-bar";
@@ -71,27 +72,6 @@ export default async function DashboardPage({ searchParams }: Props) {
       <PeriodoSelector anios={anios} elegido={anioPedido} activo={periodoActivo.anio} />
     </Suspense>
   );
-  if (!periodo) {
-    return (
-      <div className="space-y-8 max-w-7xl">
-        <div className="flex items-end justify-between gap-4 flex-wrap">
-          <h1 className="text-2xl font-bold text-foreground">Panel Ejecutivo</h1>
-          {selectorAnio}
-        </div>
-        <EmptyState
-          title={`El período ${anioPedido} todavía no está cargado`}
-          description={`El Panel de ${anioPedido} se arma con los proyectos y los avances de ese año. Mientras tanto, la POA ${anioPedido} se sigue formulando en la sección POA ${ANIO_POA}.`}
-        />
-      </div>
-    );
-  }
-  const [resumen, indicadores, prioritarios] = await Promise.all([
-    getResumenDashboard(periodo.id),
-    getIndicadoresAvance(periodo.id),
-    // 30.10: los proyectos prioritarios se marcan y se cuentan, no se miden aparte.
-    getProyectosPrioritariosIds(),
-  ]);
-
   // Quien ve todo puede elegir el ámbito libremente. El resto (secretario/
   // subsec/director) queda fijado a su área. La marca `acceso_global` (03.08)
   // habilita el selector sin cambiarle el rol al usuario.
@@ -116,6 +96,109 @@ export default async function DashboardPage({ searchParams }: Props) {
           : undefined
         : params.scope;
   const scopeUnidadIds = scopeId ? new Set(descendientes(scopeId)) : alcanceMio;
+
+  // Las secretarías, y las áreas sueltas (el CES, migración 071), que son su
+  // propio grupo: si no, sus proyectos contaban en el total y no se listaban.
+  const secretarias = unidades.filter((u) => u.nivel === 0 || !u.parent_id);
+  const scopeUnidad = scopeId ? unidades.find((u) => u.id === scopeId) ?? null : null;
+
+  // El encabezado de siempre: título, ámbito y los accesos de la derecha.
+  const encabezado = (
+    <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+      <div className="flex-1">
+        <h1 className="text-2xl font-bold text-foreground">Panel Ejecutivo</h1>
+        {esGlobal ? (
+          <>
+            <Suspense><ScopeSelector unidades={unidades} /></Suspense>
+            {scopeUnidad && (
+              <p className="mt-1 text-xs text-muted">Ámbito: {scopeUnidad.nombre}</p>
+            )}
+          </>
+        ) : (
+          <p className="mt-2 text-sm text-muted">
+            {scopeUnidad ? scopeUnidad.nombre : "Tu área"}
+          </p>
+        )}
+      </div>
+      <div className="flex flex-col items-end gap-2 self-start">
+        <Link href="/tv" target="_blank"
+          className="text-xs text-muted hover:text-accent border border-border hover:border-accent/30 px-3 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1.5">
+          <span>▣</span> Modo TV
+        </Link>
+        <AutoRefresh intervalSegundos={60} />
+      </div>
+    </div>
+  );
+
+  if (!periodo) {
+    // 09.12: la POA que se está formulando no tiene período todavía, pero se
+    // ve cómo viene su armado, con el mismo ámbito que el resto del Panel.
+    let vistaPrevia: AreaVistaPrevia[] | null = null;
+    if (anioPedido === ANIO_POA) {
+      try {
+        vistaPrevia = await getVistaPreviaPoa();
+      } catch (e) {
+        console.error("No se pudo armar la vista previa de la POA:", e);
+      }
+    }
+    if (vistaPrevia) {
+      const enAmbito = scopeUnidadIds ? vistaPrevia.filter((a) => scopeUnidadIds.has(a.id)) : vistaPrevia;
+      const porId = new Map(vistaPrevia.map((a) => [a.id, a]));
+      const hrefDe = (id: string) => `/dashboard?scope=${id}&anio=${anioPedido}`;
+      const nombreDe = (id: string) => {
+        const u = unidades.find((x) => x.id === id);
+        return u ? u.nombre_corto ?? u.nombre : porId.get(id)?.nombre ?? "";
+      };
+      // Sin ámbito, una fila por secretaría (o por área a cargo, si son varias),
+      // con todo lo que cuelga de ella. Con ámbito, una fila por área.
+      const raices = scopeId ? null : mias.length > 1 ? mias : secretarias.map((s) => s.id);
+      const grupos = raices
+        ? raices
+            .map((id) => {
+              const ids = new Set(descendientes(id));
+              return {
+                id,
+                nombre: nombreDe(id),
+                areas: vistaPrevia!.filter((a) => ids.has(a.id)),
+                href: esGlobal || mias.length > 1 ? hrefDe(id) : null,
+              };
+            })
+            .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
+        : enAmbito
+            .map((a) => ({ id: a.id, nombre: a.nombre, areas: [a], href: a.id === scopeId ? null : hrefDe(a.id) }))
+            .sort((a, b) => (porId.get(a.id)!.nivel - porId.get(b.id)!.nivel) || a.nombre.localeCompare(b.nombre, "es"));
+      return (
+        <div className="space-y-8 max-w-7xl">
+          {encabezado}
+          <VistaPreviaPoa
+            anio={anioPedido}
+            areas={enAmbito}
+            grupos={grupos}
+            tituloGrupos={raices ? (mias.length > 1 ? "Por área a cargo" : "Por secretaría") : "Por área"}
+            selectorAnio={selectorAnio}
+          />
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-8 max-w-7xl">
+        <div className="flex items-end justify-between gap-4">
+          <h1 className="text-2xl font-bold text-foreground">Panel Ejecutivo</h1>
+          {selectorAnio}
+        </div>
+        <EmptyState
+          title={`El período ${anioPedido} todavía no está cargado`}
+          description={`El Panel de ${anioPedido} se arma con los proyectos y los avances de ese año. Mientras tanto, la POA ${anioPedido} se sigue formulando en la sección POA ${ANIO_POA}.`}
+        />
+      </div>
+    );
+  }
+  const [resumen, indicadores, prioritarios] = await Promise.all([
+    getResumenDashboard(periodo.id),
+    getIndicadoresAvance(periodo.id),
+    // 30.10: los proyectos prioritarios se marcan y se cuentan, no se miden aparte.
+    getProyectosPrioritariosIds(),
+  ]);
 
   const proyectosScope = scopeUnidadIds
     ? resumen.proyectos.filter((p) => scopeUnidadIds.has(p.unidad_id))
@@ -234,12 +317,6 @@ export default async function DashboardPage({ searchParams }: Props) {
   const pctSinDatos =
     totalAmbito > 0 ? Math.round((distribucionProyectos.sin_datos / totalAmbito) * 100) : 0;
 
-  // Agrupar por Secretaría: las direcciones que cuelgan directo de una
-  // secretaría (sin subsecretaría) también tienen que aparecer.
-  const secretarias = unidades.filter((u) => u.nivel === 0);
-
-  const scopeUnidad = scopeId ? unidades.find((u) => u.id === scopeId) ?? null : null;
-
   const hayFiltros = !!scopeId || (!!params.estado && params.estado !== "todos");
 
   const estadoParam = params.estado && params.estado !== "todos" ? params.estado : null;
@@ -264,31 +341,7 @@ export default async function DashboardPage({ searchParams }: Props) {
 
   return (
     <div className="space-y-8 max-w-7xl">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div className="flex-1">
-          <h1 className="text-2xl font-bold text-foreground">Panel Ejecutivo</h1>
-          {esGlobal ? (
-            <>
-              <Suspense><ScopeSelector unidades={unidades} /></Suspense>
-              {scopeUnidad && (
-                <p className="mt-1 text-xs text-muted">Ámbito: {scopeUnidad.nombre}</p>
-              )}
-            </>
-          ) : (
-            <p className="mt-2 text-sm text-muted">
-              {scopeUnidad ? scopeUnidad.nombre : "Tu área"}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col items-end gap-2 self-start">
-          <Link href="/tv" target="_blank"
-            className="text-xs text-muted hover:text-accent border border-border hover:border-accent/30 px-3 py-1.5 rounded-lg transition-colors inline-flex items-center gap-1.5">
-            <span>▣</span> Modo TV
-          </Link>
-          <AutoRefresh intervalSegundos={60} />
-        </div>
-      </div>
+      {encabezado}
 
       {/* Banner: planificacion sin seguimiento */}
       {!resumen.tieneSeguimiento && (
