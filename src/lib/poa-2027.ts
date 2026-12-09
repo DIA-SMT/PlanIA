@@ -319,19 +319,7 @@ export async function getResumenPoaParaPlanificacion(): Promise<{
 }> {
   const sb = await getSupabaseServer();
 
-  // Paginado: PostgREST corta en 1000 filas.
-  const proyectos: { id: string; unidad_id: string | null }[] = [];
-  for (let desde = 0; ; desde += 1000) {
-    const { data, error } = await sb
-      .from("proyecto")
-      .select("id, unidad_id")
-      .eq("estado", "activo")
-      .is("deleted_at", null)
-      .range(desde, desde + 999);
-    if (error) throw error;
-    proyectos.push(...((data ?? []) as typeof proyectos));
-    if (!data || data.length < 1000) break;
-  }
+  const proyectos = await proyectosActivos(sb);
 
   const [{ data: fichas, error: eF }, { data: unidades, error: eU }] = await Promise.all([
     sb
@@ -397,4 +385,105 @@ export async function getResumenPoaParaPlanificacion(): Promise<{
     sinTraer: areas.reduce((s, a) => s + a.sinTraer, 0),
     areasSinTraer: areas.filter((a) => a.sinTraer > 0).length,
   };
+}
+
+/** Los proyectos activos —los del 2026—, paginados: PostgREST corta en 1000 filas. */
+async function proyectosActivos(
+  sb: Awaited<ReturnType<typeof getSupabaseServer>>
+): Promise<{ id: string; unidad_id: string | null }[]> {
+  const proyectos: { id: string; unidad_id: string | null }[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await sb
+      .from("proyecto")
+      .select("id, unidad_id")
+      .eq("estado", "activo")
+      .is("deleted_at", null)
+      .range(desde, desde + 999);
+    if (error) throw error;
+    proyectos.push(...((data ?? []) as typeof proyectos));
+    if (!data || data.length < 1000) break;
+  }
+  return proyectos;
+}
+
+export interface AreaVistaPrevia {
+  id: string;
+  nombre: string;
+  nivel: number;
+  parent_id: string | null;
+  /** Fichas aceptadas: lo que ya está en el documento de su POA. */
+  aceptadas: number;
+  /** Fichas traídas del 2026 que el área todavía no aceptó. */
+  propuestas: number;
+  /** Proyectos del 2026 que todavía no se trajeron. */
+  sinTraer: number;
+  /** Proyectos prioritarios 2027 cargados (migración 059). */
+  prioritarios: number;
+  /** Si ya mandó su POA al área de arriba. */
+  enviado: boolean;
+}
+
+/**
+ * Cómo viene la POA 2027 de cada área, para la vista previa del Panel — 09.12:
+ * "pongamos la previsualización de la POA 2027, por más que recién la estén
+ * armando, cuando selecciones POA 2027 te muestre cómo va, con los gráficos".
+ *
+ * Una fila por área activa hasta el nivel de dirección, más las de abajo que
+ * tengan algo cargado. Solo cuenta: el Panel arma los gráficos y recorta por
+ * ámbito. Lee con los permisos de quien mira, como el resto del Panel.
+ */
+export async function getVistaPreviaPoa(): Promise<AreaVistaPrevia[]> {
+  const sb = await getSupabaseServer();
+  const [proyectos, fichasRes, enviosRes, prioritariosRes, unidadesRes] = await Promise.all([
+    proyectosActivos(sb),
+    sb.from("ficha_prisma").select("unidad_id, estado, proyecto_origen_id").eq("anio", ANIO_POA).is("deleted_at", null),
+    sb.from("poa_area").select("unidad_id, estado").eq("anio", ANIO_POA),
+    sb.from("proyecto_prioritario").select("unidad_id").eq("anio", ANIO_POA).is("deleted_at", null),
+    sb.from("unidad_organizacional").select("id, nombre, nombre_corto, nivel, parent_id").eq("activa", true),
+  ]);
+  if (fichasRes.error) throw fichasRes.error;
+  if (unidadesRes.error) throw unidadesRes.error;
+
+  const areas = new Map<string, AreaVistaPrevia>();
+  for (const u of (unidadesRes.data ?? []) as any[]) {
+    areas.set(u.id, {
+      id: u.id,
+      nombre: u.nombre_corto ?? u.nombre,
+      nivel: u.nivel,
+      parent_id: u.parent_id,
+      aceptadas: 0,
+      propuestas: 0,
+      sinTraer: 0,
+      prioritarios: 0,
+      enviado: false,
+    });
+  }
+
+  const fichas = (fichasRes.data ?? []) as { unidad_id: string; estado: string; proyecto_origen_id: string | null }[];
+  const traidos = new Set(fichas.map((f) => f.proyecto_origen_id).filter(Boolean));
+  for (const f of fichas) {
+    const a = areas.get(f.unidad_id);
+    if (!a) continue;
+    if (f.estado === "aceptada") a.aceptadas++;
+    else a.propuestas++;
+  }
+  for (const p of proyectos) {
+    const a = p.unidad_id ? areas.get(p.unidad_id) : undefined;
+    if (a && !traidos.has(p.id)) a.sinTraer++;
+  }
+  // Sin la migración 053 o la 059 estas dos no existen: se cuentan en cero.
+  for (const e of (enviosRes.data ?? []) as { unidad_id: string; estado: string }[]) {
+    const a = areas.get(e.unidad_id);
+    if (a) a.enviado = e.estado === "enviado";
+  }
+  for (const p of (prioritariosRes.data ?? []) as { unidad_id: string }[]) {
+    const a = areas.get(p.unidad_id);
+    if (a) a.prioritarios++;
+  }
+
+  // Los departamentos entran solo si tienen algo: si no, sumarían "sin empezar"
+  // áreas que no arman POA propia.
+  return [...areas.values()].filter(
+    (a) => a.nivel <= 2 || a.aceptadas + a.propuestas + a.sinTraer + a.prioritarios > 0 || a.enviado
+  );
 }

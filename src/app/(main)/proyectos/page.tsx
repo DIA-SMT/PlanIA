@@ -161,7 +161,9 @@ export default async function ProyectosPage({ searchParams }: Props) {
     (proyectosPorUnidad.get(py.unidad_id) ?? proyectosPorUnidad.set(py.unidad_id, []).get(py.unidad_id)!).push(py);
   }
 
-  const secretarias = unidades.filter((u) => u.nivel === 0).sort(sortByName);
+  // 09.12: un área suelta, sin secretaría (el CES, migración 071), es su propia
+  // rama: sus proyectos salen como los propios de una secretaría.
+  const secretarias = unidades.filter((u) => u.nivel === 0 || !u.parent_id).sort(sortByName);
 
   function toPoaProyectos(unidadIds: string[]): PoaProyecto[] {
     const result: PoaProyecto[] = [];
