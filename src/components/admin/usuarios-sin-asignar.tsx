@@ -71,7 +71,10 @@ function SinAsignarRow({
   // El coordinador (30.07) puede estar en cualquier nivel de la estructura.
   const unidadesParaRol = !requierUnidad
     ? []
-    : (rol === "coordinador" ? unidades : unidades.filter((u) => u.nivel === nivelEsperado))
+    : (rol === "coordinador"
+        ? unidades
+        : // 11.12: el director también en las de nivel 3 (migración 073).
+          unidades.filter((u) => (rol === "director" ? u.nivel >= 2 : u.nivel === nivelEsperado)))
         .slice()
         .sort((a, b) =>
           (a.nombre_corto ?? a.nombre).localeCompare(b.nombre_corto ?? b.nombre)

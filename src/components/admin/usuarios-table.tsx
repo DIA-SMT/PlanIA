@@ -121,6 +121,12 @@ function UsuarioRow({
     ? [...unidades].sort((a, b) =>
         (a.nombre_corto ?? a.nombre).localeCompare(b.nombre_corto ?? b.nombre)
       )
+    : rol === "director"
+    ? // 11.12: también las de nivel 3 (la Subdirección de Planificación
+      // Estratégica, migración 073), que cargan con los permisos de una dirección.
+      unidades.filter((u) => u.nivel >= 2).sort((a, b) =>
+        (a.nombre_corto ?? a.nombre).localeCompare(b.nombre_corto ?? b.nombre)
+      )
     : unidadesByNivel(nivelEsperado);
 
   // Se previsualiza acá para que el admin vea cómo va a quedar antes de
