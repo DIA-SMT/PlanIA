@@ -1,5 +1,7 @@
 -- ============================================================
 -- MIGRACION 075: la ficha prioritaria EDUCÁ pasa a la Secretaría de Ambiente — 13.12
+-- OJO (13.12): no se corrió. La Secretaría ya tenía su EDUCÁ y la de la
+-- Dirección estaba vacía: la 076 la dio de baja. Correrla ahora no hace nada.
 -- ============================================================
 -- Pedido (13.12), con captura de "Proyectos prioritarios · Dirección de
 -- Ambiente": "El EDUCÁ no es un proyecto de la Dirección de Ambiente, es de la
