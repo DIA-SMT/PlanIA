@@ -102,6 +102,14 @@ interface Props {
   autoExpand?: boolean;
 }
 
+/**
+ * El nombre de un proyecto, una meta o un indicador dentro de su fila. En el
+ * celular baja a una línea propia, a todo el ancho y sin cortar (order-last +
+ * basis-full); desde sm ocupa el lugar que sobra en la fila, como siempre. El
+ * pl-* de cada uno lo alinea con el texto de arriba, pasada la flechita.
+ */
+const FILA_NOMBRE = "order-last basis-full min-w-0 break-words sm:order-none sm:basis-0 sm:flex-1 sm:pl-0";
+
 function contarIndicadores(proyectos: PoaProyecto[]) {
   let total = 0;
   for (const p of proyectos) for (const m of p.metas) total += m.indicadores.length;
@@ -150,7 +158,7 @@ function SecretariaNode({ nodo, autoExpand }: { nodo: PoaArbolNodo; autoExpand: 
           {nodo.unidad.nombre_corto?.[0] ?? nodo.unidad.nombre[0]}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-foreground line-clamp-1">{nodo.unidad.nombre}</p>
+          <p className="text-sm font-bold text-foreground line-clamp-2 sm:line-clamp-1">{nodo.unidad.nombre}</p>
           <p className="text-[10px] text-muted">Todavía no tiene proyectos cargados</p>
         </div>
       </div>
@@ -167,13 +175,13 @@ function SecretariaNode({ nodo, autoExpand }: { nodo: PoaArbolNodo; autoExpand: 
           {nodo.unidad.nombre_corto?.[0] ?? nodo.unidad.nombre[0]}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-foreground line-clamp-1">{nodo.unidad.nombre}</p>
+          <p className="text-sm font-bold text-foreground line-clamp-2 sm:line-clamp-1">{nodo.unidad.nombre}</p>
           <p className="text-[10px] text-muted">
             {totalPy} proyectos · {totalMet} metas · {totalInd} indicadores
           </p>
         </div>
       </summary>
-      <div className="px-4 pb-4 space-y-2 border-t border-border/50">
+      <div className="px-2 sm:px-4 pb-4 space-y-2 border-t border-border/50">
         {/* Proyectos directamente bajo la secretaría (sin dirección) */}
         {nodo.proyectosDirectos.length > 0 && (
           <div className="space-y-1.5 pt-2">
@@ -212,16 +220,16 @@ function SubsecretariaNode({
     );
   if (totalPy === 0) return null;
   return (
-    <details open={autoExpand} className="rounded-lg border border-border/60 bg-background/40 ml-4">
+    <details open={autoExpand} className="rounded-lg border border-border/60 bg-background/40 ml-2 sm:ml-4">
       <summary className="cursor-pointer p-3 hover:bg-surface-hover/50 flex items-center gap-2">
         <span className="text-muted text-xs">▸</span>
         <div className="h-6 w-6 rounded bg-accent/20 flex items-center justify-center text-[10px] font-bold text-accent">
           {sub.unidad.nombre_corto?.[0] ?? sub.unidad.nombre[0]}
         </div>
-        <p className="text-xs font-semibold text-foreground flex-1 line-clamp-1">{sub.unidad.nombre}</p>
-        <span className="text-[10px] text-muted">{totalPy} proy.</span>
+        <p className="text-xs font-semibold text-foreground flex-1 min-w-0 line-clamp-2 sm:line-clamp-1">{sub.unidad.nombre}</p>
+        <span className="text-[10px] text-muted shrink-0">{totalPy} proy.</span>
       </summary>
-      <div className="px-3 pb-3 space-y-1.5 border-t border-border/30">
+      <div className="px-2 sm:px-3 pb-3 space-y-1.5 border-t border-border/30">
         {sub.proyectosDirectos.length > 0 && (
           <div className="space-y-1.5 pt-1.5">
             {sub.proyectosDirectos.map((py) => (
@@ -252,15 +260,15 @@ function DireccionNode({
   const totalSubPy = subs.reduce((acc, s) => acc + s.proyectos.length, 0);
   if (dir.proyectos.length === 0 && totalSubPy === 0) return null;
   return (
-    <details open={autoExpand} className="rounded-lg border border-border/40 bg-background/20 ml-4">
+    <details open={autoExpand} className="rounded-lg border border-border/40 bg-background/20 ml-2 sm:ml-4">
       <summary className="cursor-pointer p-2.5 hover:bg-surface-hover/30 flex items-center gap-2">
         <span className="text-muted text-xs">▸</span>
-        <p className="text-xs font-semibold text-accent uppercase tracking-wider flex-1 line-clamp-1">
+        <p className="text-xs font-semibold text-accent uppercase tracking-wider flex-1 min-w-0 line-clamp-2 sm:line-clamp-1">
           {dir.unidad.nombre_corto ?? dir.unidad.nombre}
         </p>
-        <span className="text-[10px] text-muted">{dir.proyectos.length + totalSubPy} proy.</span>
+        <span className="text-[10px] text-muted shrink-0">{dir.proyectos.length + totalSubPy} proy.</span>
       </summary>
-      <div className="px-3 pb-3 space-y-1.5">
+      <div className="px-2 sm:px-3 pb-3 space-y-1.5">
         {dir.proyectos.map((py) => (
           <ProyectoNode key={py.id} py={py} />
         ))}
@@ -281,16 +289,16 @@ function SubdireccionNode({
 }) {
   if (sub.proyectos.length === 0) return null;
   return (
-    <details open={autoExpand} className="rounded-md border border-border/30 bg-background/30 ml-3">
+    <details open={autoExpand} className="rounded-md border border-border/30 bg-background/30 ml-2 sm:ml-3">
       <summary className="cursor-pointer p-2 hover:bg-surface-hover/20 flex items-center gap-2">
         <span className="text-muted text-xs">▸</span>
         <span className="text-[10px] text-muted">↳</span>
-        <p className="text-[11px] font-medium text-foreground/90 flex-1 line-clamp-1">
+        <p className="text-[11px] font-medium text-foreground/90 flex-1 min-w-0 line-clamp-2 sm:line-clamp-1">
           {sub.unidad.nombre_corto ?? sub.unidad.nombre}
         </p>
-        <span className="text-[10px] text-muted">{sub.proyectos.length} proy.</span>
+        <span className="text-[10px] text-muted shrink-0">{sub.proyectos.length} proy.</span>
       </summary>
-      <div className="px-3 pb-2 space-y-1.5">
+      <div className="px-2 sm:px-3 pb-2 space-y-1.5">
         {sub.proyectos.map((py) => (
           <ProyectoNode key={py.id} py={py} />
         ))}
@@ -303,8 +311,13 @@ function ProyectoNode({ py }: { py: PoaProyecto }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="rounded-md border border-border bg-surface">
-      <div className="p-2.5 flex items-center gap-2">
-        <button onClick={() => setExpanded((v) => !v)} className="text-muted hover:text-foreground text-xs w-3">
+      {/* 13.12: "desde el celular no se despliegan las metas para leerlas". En
+          una fila, el estado, el código y "En el Plan Rector" no se achican y
+          dejaban al nombre sin lugar: no se veía. En el celular la fila se
+          parte y el nombre va abajo, a todo el ancho (FILA_NOMBRE); desde sm
+          vuelve a ser una sola fila, como antes. */}
+      <div className="p-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <button onClick={() => setExpanded((v) => !v)} className="text-muted hover:text-foreground text-xs w-3 shrink-0">
           {expanded ? "▾" : "▸"}
         </button>
         <StatusBadge estado={py.estado} />
@@ -315,7 +328,7 @@ function ProyectoNode({ py }: { py: PoaProyecto }) {
         )}
         <Link
           href={`/proyectos/${py.id}`}
-          className="flex-1 min-w-0 text-xs font-semibold text-foreground hover:text-primary line-clamp-1"
+          className={`${FILA_NOMBRE} pl-5 text-xs font-semibold text-foreground hover:text-primary sm:line-clamp-1`}
           title={py.nombre}
         >
           {py.nombre}
@@ -328,11 +341,11 @@ function ProyectoNode({ py }: { py: PoaProyecto }) {
             {PLAN_RECTOR[py.planRector].texto}
           </span>
         )}
-        <span className="text-[10px] text-muted shrink-0">{py.metas.length} metas</span>
+        <span className="text-[10px] text-muted shrink-0 ml-auto sm:ml-0">{py.metas.length} metas</span>
         {py.tieneSeguimiento ? (
           <div className="flex items-center gap-2 shrink-0">
             <div className="w-20 hidden md:block">
-              <ProgressBar value={py.porcentaje} estado={py.estado} size="sm" />
+              <ProgressBar value={py.porcentaje} estado={py.estado} size="sm" showLabel={false} />
             </div>
             <span className="text-xs font-bold text-foreground w-9 text-right">{py.porcentaje}%</span>
           </div>
@@ -341,7 +354,7 @@ function ProyectoNode({ py }: { py: PoaProyecto }) {
         )}
       </div>
       {expanded && (
-        <div className="px-3 pb-3 space-y-2 border-t border-border/30">
+        <div className="px-2 sm:px-3 pb-3 space-y-2 border-t border-border/30">
           {py.metas.map((m) => (
             <MetaNode key={m.id} meta={m} proyectoId={py.id} puedeCargar={py.puedeCargar} />
           ))}
@@ -363,15 +376,16 @@ function MetaNode({
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="rounded border border-border/60 bg-background/40 p-2">
-      <div className="flex items-center gap-2">
-        <button onClick={() => setExpanded((v) => !v)} className="text-muted text-xs w-3 hover:text-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <button onClick={() => setExpanded((v) => !v)} className="text-muted text-xs w-3 hover:text-foreground shrink-0">
           {expanded ? "▾" : "▸"}
         </button>
         <StatusBadge estado={meta.estado_semaforo} />
-        <p className="text-xs text-foreground flex-1 line-clamp-2" title={meta.nombre}>
+        {/* En el celular, la meta entera: es lo que se entra a leer. */}
+        <p className={`${FILA_NOMBRE} pl-5 text-xs text-foreground sm:line-clamp-2`} title={meta.nombre}>
           {meta.nombre}
         </p>
-        <span className="text-[10px] text-muted shrink-0">{meta.indicadores.length} ind.</span>
+        <span className="text-[10px] text-muted shrink-0 ml-auto sm:ml-0">{meta.indicadores.length} ind.</span>
       </div>
       {expanded && (
         <div className="mt-2 pl-4 space-y-1">
@@ -416,7 +430,7 @@ function IndicadorRow({
 
   return (
     <div className="rounded bg-surface border border-border/40 p-2 text-xs">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span
           className={`h-2 w-2 rounded-full shrink-0 ${
             estadoDelPunto === "verde"
@@ -434,12 +448,12 @@ function IndicadorRow({
         )}
         <Link
           href={`/indicadores/${ind.id}`}
-          className="flex-1 min-w-0 text-foreground hover:text-primary line-clamp-1"
+          className={`${FILA_NOMBRE} pl-4 text-foreground hover:text-primary sm:line-clamp-1`}
           title={ind.nombre}
         >
           {ind.nombre}
         </Link>
-        <span className="text-[10px] text-muted shrink-0">
+        <span className="text-[10px] text-muted shrink-0 ml-auto sm:ml-0">
           {ind.valor_actual_texto ?? ind.valor_actual ?? "—"}
           {(ind.valor_objetivo_texto ?? ind.valor_objetivo) != null && (
             <> / {ind.valor_objetivo_texto ?? ind.valor_objetivo}</>

@@ -93,7 +93,7 @@ export function IndicadorCargaInline({
   return (
     <div className="space-y-2 bg-background border border-border rounded p-2.5">
       {/* Tipo */}
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1">
         <button
           type="button"
           onClick={() => setModo("numerico")}
@@ -162,7 +162,7 @@ export function IndicadorCargaInline({
               className="w-32 text-xs bg-surface border border-border rounded px-2 py-1 text-foreground"
             />
           </div>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             {(["verde", "amarillo", "rojo"] as const).map((e) => (
               <button
                 key={e}
