@@ -1,5 +1,7 @@
 -- ============================================================
 -- MIGRACION 074: la POA 2026 del Tribunal de Faltas — 11.12
+-- OJO (13.12): estos 4 proyectos ya estaban en Vía Pública (PRY271..274) y
+-- esta migración los duplicó. La 076 los unificó: ver allí.
 -- ============================================================
 -- Pedido de Planificación (11.12): "nos faltó enviarles la POA del Tribunal de
 -- Faltas [...] exportar solo lo del Tribunal de Faltas y ponerla en PlanIA para
