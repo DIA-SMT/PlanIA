@@ -2,6 +2,7 @@ import Link from "next/link";
 import { GaugeCumplimiento } from "@/components/ui/gauge-cumplimiento";
 import { KpiCard } from "@/components/ui/kpi-card";
 import type { AreaVistaPrevia } from "@/lib/poa-2027";
+import { ProyectosNuevosPoa } from "./proyectos-nuevos-poa";
 
 /**
  * La POA que se está formulando, en el Panel Ejecutivo — 09.12: "pongamos la
@@ -270,6 +271,8 @@ export function VistaPreviaPoa({
           </div>
         </div>
       )}
+
+      {grupos.length > 0 && <ProyectosNuevosPoa anio={anio} grupos={grupos} />}
     </div>
   );
 }
