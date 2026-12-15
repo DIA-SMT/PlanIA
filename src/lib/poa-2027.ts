@@ -116,12 +116,12 @@ export async function getTextosPoa(unidadIds: string[]): Promise<TextoPoa[]> {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /**
- * El orden de las fichas en el documento, que es el que da el "Proyecto N".
+ * El orden de las fichas en el documento.
  *
  * 15.12: "cuando los directores pasan la POA al 2027 se pasa con el número de
  * proyecto 2026; si anularon alguno, la numeración quedará discontinuada". El
- * número no viene del 2026: es la posición en el documento, así que siempre es
- * 1, 2, 3... sin saltos. Lo que sí estaba mal es el orden: "Traer del 2026"
+ * documento ponía "Proyecto N:" por posición; Planificación pidió que vaya solo
+ * el nombre y se sacó. Igual estaba mal el orden: "Traer del 2026"
  * crea todas las fichas en el mismo instante (52 grupos empatados al 15.12, 17
  * en Ambiente) y entre ellas Postgres devolvía cualquier orden, que además podía
  * cambiar de una vez a otra. Ahora, a igual momento de creación, va el número

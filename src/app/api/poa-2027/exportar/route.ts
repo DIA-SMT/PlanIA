@@ -50,10 +50,11 @@ function bloque(area: AreaDelPoa): string {
     )
     .join("");
 
+  // Solo el nombre, sin "Proyecto N:" (15.12, Planificación).
   const proyectos = area.fichas
     .map(
-      (f, i) =>
-        `<h3 style="font-size:12pt;margin:14px 0 4px 0;">Proyecto ${i + 1}: ${esc(f.programa)}</h3>` +
+      (f) =>
+        `<h3 style="font-size:12pt;margin:14px 0 4px 0;">${esc(f.programa)}</h3>` +
         PARRAFOS_POA.map((p) => parrafo(p.rotulo, f[p.campo])).join("")
     )
     .join("");

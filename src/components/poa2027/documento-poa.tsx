@@ -96,10 +96,10 @@ export function DocumentoPoa({
             editable={editable}
           />
 
-          {area.fichas.map((f, i) => (
+          {/* Solo el nombre, sin "Proyecto N:" (15.12, Planificación). */}
+          {area.fichas.map((f) => (
             <div key={f.id} className="space-y-2">
               <h3 className="text-sm font-bold text-foreground">
-                Proyecto {i + 1}:{" "}
                 <CampoEditable
                   id={f.id}
                   campo="programa"
