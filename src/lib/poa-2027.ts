@@ -115,6 +115,40 @@ export async function getTextosPoa(unidadIds: string[]): Promise<TextoPoa[]> {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+/**
+ * El orden de las fichas en el documento, que es el que da el "Proyecto N".
+ *
+ * 15.12: "cuando los directores pasan la POA al 2027 se pasa con el número de
+ * proyecto 2026; si anularon alguno, la numeración quedará discontinuada". El
+ * número no viene del 2026: es la posición en el documento, así que siempre es
+ * 1, 2, 3... sin saltos. Lo que sí estaba mal es el orden: "Traer del 2026"
+ * crea todas las fichas en el mismo instante (52 grupos empatados al 15.12, 17
+ * en Ambiente) y entre ellas Postgres devolvía cualquier orden, que además podía
+ * cambiar de una vez a otra. Ahora, a igual momento de creación, va el número
+ * del código del 2026 (PRY349 antes que PRY351), que es el orden del libro. Lo
+ * que se crea después queda al final, en el orden en que se creó.
+ */
+function ordenDelDocumento(
+  a: { created_at?: string; codigo?: string | null; programa?: string },
+  b: { created_at?: string; codigo?: string | null; programa?: string }
+): number {
+  const fecha = (a.created_at ?? "").localeCompare(b.created_at ?? "");
+  if (fecha !== 0) return fecha;
+  // Sin código (un proyecto nuevo) va después de los que tienen.
+  const num = (c?: string | null) => {
+    const m = c?.match(/\d+/);
+    return m ? Number(m[0]) : null;
+  };
+  const na = num(a.codigo);
+  const nb = num(b.codigo);
+  if (na !== nb) {
+    if (na === null) return 1;
+    if (nb === null) return -1;
+    return na - nb;
+  }
+  return (a.programa ?? "").localeCompare(b.programa ?? "", "es");
+}
+
 /** Todas las unidades de las que cuelga —directa o indirectamente— la de arriba. */
 function descendientes(unidades: any[], raizId: string): any[] {
   const salida: any[] = [];
@@ -163,9 +197,10 @@ export async function getPoaDelArea(unidadId: string): Promise<{
       .from("ficha_prisma")
       .select(
         "id, codigo, programa, relevancia, indicador, meta_anual, ancla, periodo, hito, " +
-          "estado, proyecto_origen_id, unidad_id, updated_at"
+          "estado, proyecto_origen_id, unidad_id, updated_at, created_at"
       )
       .in("unidad_id", ids)
+      .eq("anio", ANIO_POA)
       .is("deleted_at", null)
       .order("created_at"),
     sb.from("poa_area").select("unidad_id, estado, enviado_at").eq("anio", ANIO_POA).in("unidad_id", ids),
@@ -190,6 +225,7 @@ export async function getPoaDelArea(unidadId: string): Promise<{
       // El documento lleva solo lo ACEPTADO: una propuesta que el area todavia
       // no miro no es parte de su POA (28.09).
       .filter((f) => f.unidad_id === u.id && f.estado === "aceptada")
+      .sort(ordenDelDocumento)
       .map((f) => ({
         ...f,
         unidad_nombre: nombreDe(u),
@@ -406,6 +442,26 @@ async function proyectosActivos(
   return proyectos;
 }
 
+/** Un proyecto creado para el 2027, que no viene del 2026 (15.12). */
+export interface ProyectoNuevoVistaPrevia {
+  id: string;
+  programa: string;
+  estado: string;
+  relevancia: string | null;
+  meta_anual: string | null;
+  indicador: string | null;
+  periodo: string | null;
+  hito: string | null;
+}
+
+/** Una ficha de proyecto prioritario, lo justo para listarla (15.12). */
+export interface PrioritarioVistaPrevia {
+  id: string;
+  nombre: string;
+  meta_anual: number | null;
+  unidad_medida: string | null;
+}
+
 export interface AreaVistaPrevia {
   id: string;
   nombre: string;
@@ -421,6 +477,24 @@ export interface AreaVistaPrevia {
   prioritarios: number;
   /** Si ya mandó su POA al área de arriba. */
   enviado: boolean;
+  enviado_at: string | null;
+  /** Los proyectos nuevos del 2027 y los prioritarios, para listarlos (15.12). */
+  nuevos: ProyectoNuevoVistaPrevia[];
+  listaPrioritarios: PrioritarioVistaPrevia[];
+}
+
+/** Todas las filas de una consulta, de a 1000: PostgREST corta ahí sin avisar. */
+async function todasLasFilas<T>(
+  pagina: (desde: number, hasta: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>
+): Promise<T[]> {
+  const filas: T[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await pagina(desde, desde + 999);
+    if (error) throw error;
+    filas.push(...((data ?? []) as T[]));
+    if (!data || data.length < 1000) break;
+  }
+  return filas;
 }
 
 /**
@@ -428,20 +502,45 @@ export interface AreaVistaPrevia {
  * "pongamos la previsualización de la POA 2027, por más que recién la estén
  * armando, cuando selecciones POA 2027 te muestre cómo va, con los gráficos".
  *
+ * 15.12: "necesito ver en el panel 2027 los proyectos nuevos y prioritarios ya
+ * elaborados por secretarías, hay varias que ya enviaron". Además de contar,
+ * trae la lista de cada área: los proyectos creados para el 2027 (sin proyecto
+ * del 2026 de origen) con su texto, y las fichas de proyectos prioritarios.
+ *
  * Una fila por área activa hasta el nivel de dirección, más las de abajo que
- * tengan algo cargado. Solo cuenta: el Panel arma los gráficos y recorta por
- * ámbito. Lee con los permisos de quien mira, como el resto del Panel.
+ * tengan algo cargado. El Panel arma los gráficos y recorta por ámbito. Lee con
+ * los permisos de quien mira, como el resto del Panel.
  */
 export async function getVistaPreviaPoa(): Promise<AreaVistaPrevia[]> {
   const sb = await getSupabaseServer();
-  const [proyectos, fichasRes, enviosRes, prioritariosRes, unidadesRes] = await Promise.all([
+  const [proyectos, fichas, nuevosRes, enviosRes, prioritariosRes, unidadesRes] = await Promise.all([
     proyectosActivos(sb),
-    sb.from("ficha_prisma").select("unidad_id, estado, proyecto_origen_id").eq("anio", ANIO_POA).is("deleted_at", null),
-    sb.from("poa_area").select("unidad_id, estado").eq("anio", ANIO_POA),
-    sb.from("proyecto_prioritario").select("unidad_id").eq("anio", ANIO_POA).is("deleted_at", null),
+    // Son 668 al 15.12: sin paginar, pasadas las 1000 se contarían de menos.
+    todasLasFilas<{ unidad_id: string; estado: string; proyecto_origen_id: string | null }>((desde, hasta) =>
+      sb
+        .from("ficha_prisma")
+        .select("unidad_id, estado, proyecto_origen_id")
+        .eq("anio", ANIO_POA)
+        .is("deleted_at", null)
+        .order("id")
+        .range(desde, hasta)
+    ),
+    sb
+      .from("ficha_prisma")
+      .select("id, unidad_id, programa, estado, relevancia, meta_anual, indicador, periodo, hito, created_at")
+      .eq("anio", ANIO_POA)
+      .is("deleted_at", null)
+      .is("proyecto_origen_id", null)
+      .order("created_at"),
+    sb.from("poa_area").select("unidad_id, estado, enviado_at").eq("anio", ANIO_POA),
+    sb
+      .from("proyecto_prioritario")
+      .select("id, unidad_id, nombre, meta_anual, unidad_medida")
+      .eq("anio", ANIO_POA)
+      .is("deleted_at", null)
+      .order("created_at"),
     sb.from("unidad_organizacional").select("id, nombre, nombre_corto, nivel, parent_id").eq("activa", true),
   ]);
-  if (fichasRes.error) throw fichasRes.error;
   if (unidadesRes.error) throw unidadesRes.error;
 
   const areas = new Map<string, AreaVistaPrevia>();
@@ -456,10 +555,12 @@ export async function getVistaPreviaPoa(): Promise<AreaVistaPrevia[]> {
       sinTraer: 0,
       prioritarios: 0,
       enviado: false,
+      enviado_at: null,
+      nuevos: [],
+      listaPrioritarios: [],
     });
   }
 
-  const fichas = (fichasRes.data ?? []) as { unidad_id: string; estado: string; proyecto_origen_id: string | null }[];
   const traidos = new Set(fichas.map((f) => f.proyecto_origen_id).filter(Boolean));
   for (const f of fichas) {
     const a = areas.get(f.unidad_id);
@@ -471,14 +572,38 @@ export async function getVistaPreviaPoa(): Promise<AreaVistaPrevia[]> {
     const a = p.unidad_id ? areas.get(p.unidad_id) : undefined;
     if (a && !traidos.has(p.id)) a.sinTraer++;
   }
-  // Sin la migración 053 o la 059 estas dos no existen: se cuentan en cero.
-  for (const e of (enviosRes.data ?? []) as { unidad_id: string; estado: string }[]) {
-    const a = areas.get(e.unidad_id);
-    if (a) a.enviado = e.estado === "enviado";
+  // Sin la migración 053 o la 059 estas tablas no existen: quedan en cero, sin
+  // romper el Panel.
+  for (const f of (nuevosRes.data ?? []) as any[]) {
+    const a = areas.get(f.unidad_id);
+    if (!a) continue;
+    a.nuevos.push({
+      id: f.id,
+      programa: f.programa,
+      estado: f.estado,
+      relevancia: f.relevancia,
+      meta_anual: f.meta_anual,
+      indicador: f.indicador,
+      periodo: f.periodo,
+      hito: f.hito,
+    });
   }
-  for (const p of (prioritariosRes.data ?? []) as { unidad_id: string }[]) {
+  for (const e of (enviosRes.data ?? []) as { unidad_id: string; estado: string; enviado_at: string | null }[]) {
+    const a = areas.get(e.unidad_id);
+    if (!a) continue;
+    a.enviado = e.estado === "enviado";
+    a.enviado_at = a.enviado ? e.enviado_at : null;
+  }
+  for (const p of (prioritariosRes.data ?? []) as any[]) {
     const a = areas.get(p.unidad_id);
-    if (a) a.prioritarios++;
+    if (!a) continue;
+    a.prioritarios++;
+    a.listaPrioritarios.push({
+      id: p.id,
+      nombre: p.nombre,
+      meta_anual: p.meta_anual === null || p.meta_anual === undefined ? null : Number(p.meta_anual),
+      unidad_medida: p.unidad_medida ?? null,
+    });
   }
 
   // Los departamentos entran solo si tienen algo: si no, sumarían "sin empezar"
