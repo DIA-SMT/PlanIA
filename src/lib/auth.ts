@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { redirect } from "next/navigation";
 import { getSupabaseServer } from "./supabase/server";
 import type { PerfilUsuario, RolUsuario } from "@/types/database";
 import { unidadesDelPerfil } from "./utils";
@@ -151,6 +152,24 @@ export async function getScopeReporte(perfil: PerfilUsuario): Promise<string[]> 
   // (010_rbac.sql:60), así que un secretario recibe su secretaría completa.
   // 27.11: de cada área a cargo.
   return descendientesDelPerfil(perfil);
+}
+
+/**
+ * Corta la carga y manda al login si Supabase no reconoce la sesión.
+ *
+ * 15.12: el middleware dejó de validar la sesión contra Supabase en cada pedido
+ * (cada carga, cada precarga de link y cada router.refresh() era un viaje a
+ * /auth/v1/user) y ahora solo mira que haya una sesión en las cookies. La
+ * validación de verdad quedó acá, en los layouts: una cookie falsa o la sesión
+ * de un usuario dado de baja pasan el middleware, pero no esto.
+ *
+ * No suma viajes: Next junta en uno los pedidos idénticos de una misma carga, y
+ * este es el mismo auth.getUser() que hace getPerfilActual.
+ */
+export async function requireSesion(): Promise<void> {
+  const supabase = await getSupabaseServer();
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) redirect("/login");
 }
 
 /**

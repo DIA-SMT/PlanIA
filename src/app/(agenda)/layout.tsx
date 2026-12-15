@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { SidebarAgenda } from "@/components/layout/sidebar-agenda";
 import { Topbar } from "@/components/layout/topbar";
-import { getPerfilActual } from "@/lib/auth";
+import { getPerfilActual, requireSesion } from "@/lib/auth";
 import { getAlertasDelUsuario } from "@/lib/queries";
 import { MENU_AGENDA_ACTIVO } from "@/lib/menu-agenda";
 
@@ -39,6 +39,7 @@ export const metadata: Metadata = {
  * NO trae los indicadores por vencer: eso es del POA y acá no significa nada.
  */
 export default async function AgendaLayout({ children }: { children: React.ReactNode }) {
+  await requireSesion();
   const perfil = await getPerfilActual();
   const alertas = perfil ? await getAlertasDelUsuario().catch(() => []) : [];
 

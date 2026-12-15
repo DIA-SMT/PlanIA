@@ -2,7 +2,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { CartelAlertas } from "@/components/layout/cartel-alertas";
 import { AvisoCuil } from "@/components/layout/aviso-cuil";
-import { getPerfilActual, getPerfilReal } from "@/lib/auth";
+import { getPerfilActual, getPerfilReal, requireSesion } from "@/lib/auth";
 import { puedeVerComo, getVistaElegida } from "@/lib/ver-como";
 import { getUnidades } from "@/lib/queries";
 import { VerComo } from "@/components/layout/ver-como";
@@ -11,6 +11,7 @@ import { getAreaPrioritarios } from "@/lib/proyectos-prioritarios";
 import { unidadesDelPerfil } from "@/lib/utils";
 
 export default async function MainLayout({ children }: { children: React.ReactNode }) {
+  await requireSesion();
   const perfil = await getPerfilActual();
 
   // Las alertas se traen acá, una vez para todo el layout: la campanita las

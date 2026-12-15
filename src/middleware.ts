@@ -34,7 +34,16 @@ export async function middleware(request: NextRequest) {
     }
   );
 
-  const { data } = await supabase.auth.getUser();
+  // 15.12: getSession y no getUser. getUser preguntaba a Supabase en cada
+  // pedido —también en cada precarga de link—, y el 14.12 el 95% de los pedidos
+  // a la app eran precargas. getSession lee la sesión de las cookies y solo va a
+  // Supabase cuando hay que renovarla, que es lo único que este middleware
+  // necesita hacer además de decidir si manda al login. La sesión se valida de
+  // verdad en los layouts (requireSesion) y la base aplica sus permisos con el
+  // token, así que una cookie falsa no ve nada aunque pase por acá.
+  // No tocar data.session.user: no está verificado.
+  const { data } = await supabase.auth.getSession();
+  const conSesion = data.session !== null;
   const path = request.nextUrl.pathname;
 
   const esPublica =
@@ -44,7 +53,7 @@ export async function middleware(request: NextRequest) {
     path.startsWith("/logos") ||
     path.startsWith("/favicon");
 
-  if (!data.user && !esPublica) {
+  if (!conSesion && !esPublica) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("from", path);
