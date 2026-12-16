@@ -1,4 +1,4 @@
-import { partirEnItems, conMayusculas } from "@/lib/items-texto";
+import { textoParaLeer, type FormaTexto } from "@/lib/items-texto";
 
 /**
  * Un texto del POA con sus ítems uno debajo del otro — 05.10.
@@ -13,15 +13,15 @@ import { partirEnItems, conMayusculas } from "@/lib/items-texto";
 export function TextoConItems({
   texto,
   placeholder = "—",
+  forma,
 }: {
   texto: string | null | undefined;
   placeholder?: string;
+  /** 16.12: los ítems y las mayúsculas según el campo (formaDelCampo). */
+  forma?: FormaTexto;
 }) {
-  // 05.10: "todo debe estar iniciado con Mayúscula". Se corrige al mostrar, el
-  // campo y cada ítem; lo guardado no se toca.
-  const corregido = texto ? conMayusculas(texto) : texto;
-  const p = partirEnItems(corregido);
-  if (!p) return <>{corregido?.trim() || placeholder}</>;
+  const p = textoParaLeer(texto, forma);
+  if (p.items.length === 0) return <>{p.intro || placeholder}</>;
   return (
     <>
       {p.intro && <span className="block">{p.intro}</span>}
