@@ -8,12 +8,12 @@ import {
 } from "@/lib/poa-2027";
 import { TraerTodasBoton } from "@/components/poa2027/traer-todas-boton";
 import { TablaAreasPoa } from "@/components/poa2027/tabla-areas";
-import { DocumentoPoa } from "@/components/poa2027/documento-poa";
+import { TarjetasPoa } from "@/components/poa2027/tarjetas-poa";
 import { BotonInstructivo } from "@/components/poa2027/instructivo";
 import { EnviarPoa } from "@/components/poa2027/circuito-acciones";
 import { fichasPrioritarias, getAreasPrioritariosACargo } from "@/lib/proyectos-prioritarios";
 import { getUnidades } from "@/lib/queries";
-import { subtreeDeVarias } from "@/lib/utils";
+import { subtreeDeVarias, perfilVeTodo } from "@/lib/utils";
 
 export const revalidate = 0;
 
@@ -63,6 +63,10 @@ export default async function Poa2027Page() {
   // todas las áreas, y desde acá puede traer los proyectos del 2026 de las que
   // todavía no lo hicieron: "la idea es que ustedes carguen y nosotros editamos".
   const esPlanificacion = perfil?.rol === "admin_funcional";
+  // 16.12: "podrían ponernos la posibilidad de imprimir toda la POA?". Quien ve
+  // todo imprime todas las secretarías juntas o la que elija, sin entrar con
+  // el usuario de cada secretario.
+  const veTodo = perfilVeTodo(perfil);
   let resumen: Awaited<ReturnType<typeof getResumenPoaParaPlanificacion>> | null = null;
   if (esPlanificacion) {
     try {
@@ -105,7 +109,7 @@ export default async function Poa2027Page() {
             <h1 className="text-2xl font-bold text-foreground">POA {ANIO_POA}</h1>
             <p className="text-sm text-muted mt-1">
               {puedeCargar
-                ? "Este es el documento que se va a enviar. Hacé clic sobre cualquier texto de tus fichas para corregirlo acá mismo."
+                ? "Los proyectos de tu POA y los de las áreas que dependen de la tuya. Abrí uno para leerlo entero; en los tuyos, hacé clic sobre el texto para corregirlo acá mismo."
                 : "La Planificación Operativa Anual 2027, armada con las fichas PRISMA de cada área."}
             </p>
           </div>
@@ -127,6 +131,14 @@ export default async function Poa2027Page() {
             >
               Descargar Word
             </a>
+            {!veTodo && (
+              <Link
+                href="/poa-2027/imprimir"
+                className="text-sm border border-border rounded-lg px-4 py-2 hover:bg-surface-hover"
+              >
+                Imprimir
+              </Link>
+            )}
             {conPrioritarios && (
               <Link
                 href="/poa-2027/prioritarios"
@@ -156,14 +168,24 @@ export default async function Poa2027Page() {
         )}
 
         {/* 30.10: Planificación no tiene área, así que no le salía el botón de arriba. */}
-        {esPlanificacion && (
+        {(esPlanificacion || veTodo) && (
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/poa-2027/prioritarios"
-              className="text-sm font-semibold bg-primary/10 text-primary border border-primary/30 rounded-lg px-4 py-2 hover:bg-primary/20"
-            >
-              Proyectos prioritarios
-            </Link>
+            {esPlanificacion && (
+              <Link
+                href="/poa-2027/prioritarios"
+                className="text-sm font-semibold bg-primary/10 text-primary border border-primary/30 rounded-lg px-4 py-2 hover:bg-primary/20"
+              >
+                Proyectos prioritarios
+              </Link>
+            )}
+            {veTodo && (
+              <Link
+                href="/poa-2027/imprimir"
+                className="text-sm border border-border rounded-lg px-4 py-2 hover:bg-surface-hover"
+              >
+                Imprimir toda la POA
+              </Link>
+            )}
           </div>
         )}
 
@@ -216,7 +238,9 @@ export default async function Poa2027Page() {
         </div>
       ) : (
         propia && (
-          <DocumentoPoa
+          // 16.12: en cards, como Proyectos del 2026. El documento de corrido
+          // quedó para Imprimir y para el Word.
+          <TarjetasPoa
             propia={propia}
             recibidas={circuito?.recibidas ?? []}
             anio={ANIO_POA}
