@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getPerfilActual, getScopeUnidades } from "@/lib/auth";
 import { getPoaDelArea, PARRAFOS_POA, ANIO_POA, type AreaDelPoa, type TextoPoa } from "@/lib/poa-2027";
-import { partirEnItems, conMayusculas } from "@/lib/items-texto";
+import { textoParaLeer, formaDelCampo, type FormaTexto } from "@/lib/items-texto";
 import { unidadesDelPerfil, perfilVeTodo } from "@/lib/utils";
 import { getUnidades } from "@/lib/queries";
 
@@ -26,13 +26,12 @@ function esc(s: string | null | undefined): string {
  * no "todo de corrido". El rótulo va en el mismo renglón que la introducción de
  * la lista, como en el libro.
  */
-function parrafo(rotulo: string | null, valor: string | null | undefined): string {
+function parrafo(rotulo: string | null, valor: string | null | undefined, forma?: FormaTexto): string {
   if (!valor?.trim()) return "";
-  // Con mayúscula al empezar, igual que en pantalla (05.10).
-  const corregido = conMayusculas(valor.trim());
+  // Los ítems y las mayúsculas según el campo, igual que en pantalla (16.12).
+  const p = textoParaLeer(valor, forma);
   const r = rotulo ? `<b>${esc(rotulo)}:</b> ` : "";
-  const p = partirEnItems(corregido);
-  if (!p) return `<p style="margin:0 0 6px 0;">${r}${esc(corregido)}</p>`;
+  if (p.items.length === 0) return `<p style="margin:0 0 6px 0;">${r}${esc(p.intro)}</p>`;
   const intro = r || p.intro ? `<p style="margin:0 0 4px 0;">${r}${esc(p.intro)}</p>` : "";
   const items = p.items.map((i) => `<li style="margin-bottom:4px;">${esc(i)}</li>`).join("");
   return `${intro}<ul style="margin:0 0 6px 18px;padding:0;">${items}</ul>`;
@@ -56,7 +55,7 @@ function bloque(area: AreaDelPoa): string {
     .map(
       (f) =>
         `<h3 style="font-size:12pt;margin:14px 0 4px 0;">${esc(f.programa)}</h3>` +
-        PARRAFOS_POA.map((p) => parrafo(p.rotulo, f[p.campo])).join("")
+        PARRAFOS_POA.map((p) => parrafo(p.rotulo, f[p.campo], formaDelCampo(p.campo))).join("")
     )
     .join("");
 

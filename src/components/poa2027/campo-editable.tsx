@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { editarCampoFicha } from "@/lib/actions-ficha";
 import { editarCampoTextoPoa } from "@/lib/actions-poa-texto";
-import { partirEnItems, conRenglones, conMayusculas } from "@/lib/items-texto";
+import { partirEnItems, conRenglones, formaDelCampo } from "@/lib/items-texto";
 import { TextoConItems } from "@/components/ui/texto-con-items";
 
 /**
@@ -47,7 +47,11 @@ export function CampoEditable({
   // las viñetas en el medio del párrafo—. Es lo que abre el cuadro, y también
   // contra lo que se compara para saber si hubo cambios: si se comparara contra
   // el original, con solo hacer clic y salir se reescribiría la ficha.
-  const inicial = conMayusculas(conRenglones(valor ?? ""));
+  //
+  // 16.12: sin tocar las mayúsculas. Hasta acá abría el cuadro con mayúscula al
+  // empezar, y lo que se cargaba en minúscula se guardaba en mayúscula.
+  const forma = formaDelCampo(campo, de);
+  const inicial = conRenglones(valor ?? "", forma);
   const [texto, setTexto] = useState(inicial);
   const [error, setError] = useState<string | null>(null);
   const [pendiente, startTransition] = useTransition();
@@ -61,7 +65,7 @@ export function CampoEditable({
   const [valorVisto, setValorVisto] = useState(valor);
   if (!editando && valor !== valorVisto) {
     setValorVisto(valor);
-    setTexto(conMayusculas(conRenglones(valor ?? "")));
+    setTexto(conRenglones(valor ?? "", forma));
   }
 
   // El cuadro crece con el texto: un campo de descripción de diez renglones no
@@ -93,12 +97,12 @@ export function CampoEditable({
     });
   };
 
-  const bloque = partirEnItems(valor) ? "block" : "";
+  const bloque = partirEnItems(valor, forma) ? "block" : "";
 
   if (!editable) {
     return (
       <span className={`${className} ${bloque}`}>
-        <TextoConItems texto={valor} placeholder={placeholder} />
+        <TextoConItems texto={valor} placeholder={placeholder} forma={forma} />
       </span>
     );
   }
@@ -120,7 +124,7 @@ export function CampoEditable({
           valor?.trim() ? "" : "text-muted/60 italic"
         }`}
       >
-        <TextoConItems texto={valor} placeholder={placeholder} />
+        <TextoConItems texto={valor} placeholder={placeholder} forma={forma} />
       </span>
     );
   }
