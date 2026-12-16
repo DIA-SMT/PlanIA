@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getPerfilActual } from "@/lib/auth";
+import { getPerfilActual, getScopeUnidades } from "@/lib/auth";
 import { getPoaDelArea, PARRAFOS_POA, ANIO_POA, type AreaDelPoa, type TextoPoa } from "@/lib/poa-2027";
 import { partirEnItems, conMayusculas } from "@/lib/items-texto";
-import { unidadesDelPerfil } from "@/lib/utils";
+import { unidadesDelPerfil, perfilVeTodo } from "@/lib/utils";
+import { getUnidades } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -87,46 +88,67 @@ function bloque(area: AreaDelPoa): string {
  *
  * Planificación Estratégica no tiene área: pide la de cualquiera con ?unidad=.
  * Para cualquier otro rol el parámetro se ignora, como en "Editar mi POA".
+ * 16.12: lo mismo para quien ve todo, y ?todas=1 baja todas las secretarías.
  */
 export async function GET(req: NextRequest) {
   const perfil = await getPerfilActual();
   if (!perfil) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
 
+  // 16.12: quien ve todo (Planificación, la intendenta, acceso_global) puede
+  // bajar la de cualquier área, o todas las secretarías juntas con ?todas=1.
+  const veTodo = perfilVeTodo(perfil);
+  const todas = veTodo && req.nextUrl.searchParams.get("todas") === "1";
+
   const pedida = req.nextUrl.searchParams.get("unidad");
   // 27.11: quien tiene más de un área a cargo pide la otra con ?unidad=.
-  const unidadId =
-    perfil.rol === "admin_funcional" || (pedida && unidadesDelPerfil(perfil).includes(pedida))
-      ? pedida
-      : perfil.unidad_id;
-  if (!unidadId) {
+  // 16.12: también una de las que cuelgan de las suyas (imprimir una dirección).
+  const puedePedir =
+    !!pedida &&
+    (veTodo ||
+      unidadesDelPerfil(perfil).includes(pedida) ||
+      (await getScopeUnidades(perfil)).includes(pedida));
+  const unidadId = puedePedir ? pedida : perfil.unidad_id;
+  if (!todas && !unidadId) {
     return NextResponse.json({ error: "Elegí un área para descargar su POA." }, { status: 400 });
   }
 
-  const { propia, recibidas } = await getPoaDelArea(unidadId);
-  if (!propia) return NextResponse.json({ error: "No se encontró esa área." }, { status: 404 });
-
+  const ids = todas
+    ? (await getUnidades()).filter((u) => u.nivel === 0).map((u) => u.id)
+    : [unidadId as string];
   const conAlgo = (a: AreaDelPoa) =>
     a.fichas.length > 0 || a.introducciones.some(conTexto) || a.ideas.some(conTexto);
-  const areas = [propia, ...recibidas].filter(conAlgo);
-  const total = areas.reduce((s, a) => s + a.fichas.length, 0);
+  const documentos = (await Promise.all(ids.map((id) => getPoaDelArea(id))))
+    .filter((d): d is typeof d & { propia: AreaDelPoa } => d.propia !== null)
+    .map((d) => ({ propia: d.propia, areas: [d.propia, ...d.recibidas].filter(conAlgo) }));
+  if (documentos.length === 0) return NextResponse.json({ error: "No se encontró esa área." }, { status: 404 });
+
   const fecha = new Date().toLocaleDateString("es-AR", { day: "numeric", month: "long", year: "numeric" });
+  // Cada secretaría con su portada, como en pantalla; con ?todas=1, las que
+  // todavía no tienen nada no salen, y cada una arranca en hoja nueva.
+  const partes = (todas ? documentos.filter((d) => d.areas.length > 0) : documentos).map((d, i) => {
+    const total = d.areas.reduce((s, a) => s + a.fichas.length, 0);
+    const salto = i > 0 ? `<br clear="all" style="page-break-before:always" />` : "";
+    return `${salto}
+  <h1 style="color:#1f4e9c;font-size:18pt;margin-bottom:2px;">PLAN OPERATIVO ANUAL ${ANIO_POA}</h1>
+  <p style="font-size:13pt;font-weight:bold;margin:0;">${esc(d.propia.nombre)}</p>
+  <p style="font-size:9pt;color:#666;">Municipalidad de San Miguel de Tucumán · ${total} ${total === 1 ? "proyecto" : "proyectos"} · generado el ${fecha}</p>
+  <hr/>
+  ${d.areas.length === 0 ? "<p>Todavía no hay nada cargado en este POA.</p>" : d.areas.map(bloque).join("")}`;
+  });
+  const titulo = todas ? "todas las secretarías" : documentos[0].propia.nombre;
 
   const html = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
 <head>
   <meta charset="utf-8" />
-  <title>POA ${ANIO_POA} — ${esc(propia.nombre)}</title>
+  <title>POA ${ANIO_POA} — ${esc(titulo)}</title>
 </head>
 <body style="font-family:Arial,sans-serif;font-size:11pt;">
-  <h1 style="color:#1f4e9c;font-size:18pt;margin-bottom:2px;">PLAN OPERATIVO ANUAL ${ANIO_POA}</h1>
-  <p style="font-size:13pt;font-weight:bold;margin:0;">${esc(propia.nombre)}</p>
-  <p style="font-size:9pt;color:#666;">Municipalidad de San Miguel de Tucumán · ${total} ${total === 1 ? "proyecto" : "proyectos"} · generado el ${fecha}</p>
-  <hr/>
-  ${areas.length === 0 ? "<p>Todavía no hay nada cargado en este POA.</p>" : areas.map(bloque).join("")}
+  ${partes.length === 0 ? "<p>Todavía no hay nada cargado en la POA.</p>" : partes.join("")}
 </body>
 </html>`;
 
-  const filename = `POA${ANIO_POA}_${(propia.nombre || "area")
+  const filename = `POA${ANIO_POA}_${(todas ? "Municipalidad" : titulo || "area")
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .replace(/[^a-zA-Z0-9]+/g, "_")}.doc`;

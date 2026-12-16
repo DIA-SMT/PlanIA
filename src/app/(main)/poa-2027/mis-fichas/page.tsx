@@ -8,6 +8,7 @@ import { TextosDelArea } from "@/components/poa2027/textos-del-area";
 import { TraerDe2026, AceptarFicha, NuevoProyectoPoa } from "@/components/poa2027/propuestas-acciones";
 import { BotonInstructivo } from "@/components/poa2027/instructivo";
 import { BackButton } from "@/components/layout/back-button";
+import { EstrellaPrioritario } from "@/components/poa2027/estrella-prioritario";
 import { fichasPrioritarias, getAreaPrioritarios } from "@/lib/proyectos-prioritarios";
 
 export const revalidate = 0;
@@ -273,11 +274,13 @@ function Ficha({
 
   return (
     <article
-      className={`rounded-xl border bg-surface p-4 space-y-2 ${
+      className={`relative rounded-xl border bg-surface p-4 space-y-2 ${
         aceptada ? "border-border" : "border-warning/30"
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
+      {/* 16.12: la estrellita en la esquina, como en las cards de la POA. */}
+      {prioritaria && <EstrellaPrioritario />}
+      <div className={`flex items-start justify-between gap-3 ${prioritaria ? "pr-7" : ""}`}>
         <div className="min-w-0">
           <h3 className="text-sm font-bold text-foreground">
             <CampoEditable
@@ -288,14 +291,6 @@ function Ficha({
               placeholder="Nombre del proyecto"
               className="font-bold"
             />
-            {prioritaria && (
-              <span
-                className="ml-2 inline-flex items-center gap-1 align-middle text-[10px] font-semibold uppercase tracking-wider text-primary bg-primary/10 border border-primary/30 rounded px-1.5 py-0.5"
-                title="Proyecto prioritario: tiene su ficha de formulación y seguimiento"
-              >
-                ★ Prioritario
-              </span>
-            )}
           </h3>
           <p className="text-[11px] text-muted mt-0.5">
             {ficha.proyecto_origen_id ? "Viene de la POA 2026" : "Cargado a mano"}

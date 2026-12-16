@@ -28,6 +28,7 @@ export function DocumentoPoa({
   observaciones = [],
   puedeObservar = false,
   prioritarias,
+  soloLectura = false,
 }: {
   propia: AreaDelPoa;
   recibidas: AreaDelPoa[];
@@ -37,13 +38,15 @@ export function DocumentoPoa({
   puedeObservar?: boolean;
   /** 30.11: las fichas que son proyectos prioritarios, para marcarlas. */
   prioritarias?: Set<string>;
+  /** 16.12: para imprimir; tampoco se editan las propias. */
+  soloLectura?: boolean;
 }) {
   // El área propia primero y después las de abajo, que es el orden del
   // documento: la secretaría abre con lo suyo.
   const conAlgo = (a: AreaDelPoa) =>
     a.fichas.length > 0 || a.introducciones.length > 0 || a.ideas.length > 0;
   const todos = [
-    { area: propia, editable: true },
+    { area: propia, editable: !soloLectura },
     ...recibidas.map((a) => ({ area: a, editable: false })),
   ];
   const hayAlgo = todos.some((b) => conAlgo(b.area));
@@ -163,7 +166,7 @@ export function DocumentoPoa({
  * Solo se puede observar una ficha AJENA: sobre la propia no tiene sentido
  * —se corrige y listo— y ademas el area duena es la que las tiene que leer.
  */
-function Observaciones({
+export function Observaciones({
   fichaId,
   observaciones,
   puedeObservar,

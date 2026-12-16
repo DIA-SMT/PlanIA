@@ -65,6 +65,9 @@ export function TextosDelArea({
 
       {visibles.map((t, i) => (
         <div key={t.id} className="space-y-1.5 group">
+          {/* 16.12: en solo lectura (lo de las áreas de abajo, la impresión), una
+              introducción sin título no lleva renglón: salía "Título (si lleva)". */}
+          {(editable || esIdea || t.titulo?.trim()) && (
           <div className="flex items-start gap-2">
             <h4 className="text-sm font-bold text-foreground flex-1 min-w-0">
               {esIdea && "Proyecto: "}
@@ -126,6 +129,7 @@ export function TextosDelArea({
               </span>
             )}
           </div>
+          )}
           <p className="text-sm text-foreground/90 leading-relaxed">
             <CampoEditable
               id={t.id}
