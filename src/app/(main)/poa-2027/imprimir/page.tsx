@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getPerfilActual, getScopeUnidades } from "@/lib/auth";
 import { getPoaDelArea, ANIO_POA, type AreaDelPoa } from "@/lib/poa-2027";
 import { getUnidades } from "@/lib/queries";
-import { fichasPrioritarias } from "@/lib/proyectos-prioritarios";
+import { fichasPrioritarias, unidadesConPrioritarios } from "@/lib/proyectos-prioritarios";
 import { perfilVeTodo } from "@/lib/utils";
 import { DocumentoPoa } from "@/components/poa2027/documento-poa";
 import { BotonImprimir } from "@/components/poa2027/prioritarios-acciones";
@@ -81,9 +81,10 @@ export default async function ImprimirPoaPage({
     .filter((d): d is typeof d & { propia: AreaDelPoa } => d.propia !== null)
     .filter((d) => [d.propia, ...d.recibidas].some(conAlgo));
 
-  const prioritarias = await fichasPrioritarias(
-    documentos.flatMap((d) => [d.propia, ...d.recibidas]).flatMap((a) => a.fichas)
-  );
+  const [prioritarias, conPrioritarios] = await Promise.all([
+    fichasPrioritarias(documentos.flatMap((d) => [d.propia, ...d.recibidas]).flatMap((a) => a.fichas)),
+    unidadesConPrioritarios(),
+  ]);
 
   const sinNada = todas ? secretarias.filter((s) => !documentos.some((d) => d.propia.id === s.id)) : [];
   const elegidaId = area?.id ?? secretaria?.id ?? null;
@@ -195,6 +196,7 @@ export default async function ImprimirPoaPage({
               recibidas={d.recibidas}
               anio={ANIO_POA}
               prioritarias={prioritarias}
+              conPrioritarios={conPrioritarios}
               soloLectura
             />
           </div>

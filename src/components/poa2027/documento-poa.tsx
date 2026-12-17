@@ -28,6 +28,7 @@ export function DocumentoPoa({
   observaciones = [],
   puedeObservar = false,
   prioritarias,
+  conPrioritarios,
   soloLectura = false,
 }: {
   propia: AreaDelPoa;
@@ -38,6 +39,8 @@ export function DocumentoPoa({
   puedeObservar?: boolean;
   /** 30.11: las fichas que son proyectos prioritarios, para marcarlas. */
   prioritarias?: Set<string>;
+  /** 17.12: las áreas con proyectos prioritarios, para su leyenda. */
+  conPrioritarios?: Set<string>;
   /** 16.12: para imprimir; tampoco se editan las propias. */
   soloLectura?: boolean;
 }) {
@@ -91,6 +94,8 @@ export function DocumentoPoa({
               </span>
             )}
           </div>
+
+          {conPrioritarios?.has(area.id) && <LeyendaPrioritarios />}
 
           <TextosDelArea
             unidadId={area.id}
@@ -191,6 +196,24 @@ export function Observaciones({
         </div>
       ))}
       {puedeObservar && <ObservarFicha fichaId={fichaId} cuantas={observaciones.length} />}
+    </div>
+  );
+}
+
+/**
+ * 17.12, Planificación: "a los que tengan prioritarios, debajo del nombre de la
+ * dirección, esta leyenda. La estrellita es la que vos usás."
+ */
+function LeyendaPrioritarios() {
+  return (
+    <div className="space-y-1 break-inside-avoid">
+      <p className="flex items-center gap-2 text-sm font-bold text-foreground">
+        <span aria-hidden="true" className="text-base leading-none text-warning">
+          ★
+        </span>
+        Cuenta con proyectos prioritarios.
+      </p>
+      <p className="text-sm text-muted">Consultar sus fichas en la sección inicial del documento.</p>
     </div>
   );
 }
