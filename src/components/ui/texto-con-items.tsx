@@ -25,14 +25,26 @@ export function TextoConItems({
   return (
     <>
       {p.intro && <span className="block">{p.intro}</span>}
-      {p.items.map((item, i) => (
-        <span key={i} className={`flex gap-2 ${p.intro || i > 0 ? "mt-1.5" : ""}`}>
-          <span aria-hidden="true" className="shrink-0 select-none">
-            ●
+      {p.items.map((item, i) => {
+        const separado = p.intro || i > 0 ? "mt-1.5" : "";
+        // 17.12: el subtítulo ("Proyección:") va en negrita y sin viñeta.
+        if (!item.vineta) {
+          return (
+            <span key={i} className={`block ${separado}`}>
+              <span className="font-semibold">{item.negrita}</span>
+              {item.texto && <> {item.texto}</>}
+            </span>
+          );
+        }
+        return (
+          <span key={i} className={`flex gap-2 ${separado}`}>
+            <span aria-hidden="true" className="shrink-0 select-none">
+              ●
+            </span>
+            <span className="min-w-0">{item.texto}</span>
           </span>
-          <span className="min-w-0">{item}</span>
-        </span>
-      ))}
+        );
+      })}
     </>
   );
 }

@@ -4,6 +4,7 @@ import { getPoaDelArea, PARRAFOS_POA, ANIO_POA, type AreaDelPoa, type TextoPoa }
 import { textoParaLeer, formaDelCampo, type FormaTexto } from "@/lib/items-texto";
 import { unidadesDelPerfil, perfilVeTodo } from "@/lib/utils";
 import { getUnidades } from "@/lib/queries";
+import { unidadesConPrioritarios } from "@/lib/proyectos-prioritarios";
 
 export const dynamic = "force-dynamic";
 
@@ -33,14 +34,30 @@ function parrafo(rotulo: string | null, valor: string | null | undefined, forma?
   const r = rotulo ? `<b>${esc(rotulo)}:</b> ` : "";
   if (p.items.length === 0) return `<p style="margin:0 0 6px 0;">${r}${esc(p.intro)}</p>`;
   const intro = r || p.intro ? `<p style="margin:0 0 4px 0;">${r}${esc(p.intro)}</p>` : "";
-  const items = p.items.map((i) => `<li style="margin-bottom:4px;">${esc(i)}</li>`).join("");
-  return `${intro}<ul style="margin:0 0 6px 18px;padding:0;">${items}</ul>`;
+  // Los ítems seguidos van en una lista; un subtítulo (17.12) corta la lista y
+  // va en negrita, sin viñeta.
+  let html = intro;
+  let lista = "";
+  const cerrar = () => {
+    if (lista) html += `<ul style="margin:0 0 6px 18px;padding:0;">${lista}</ul>`;
+    lista = "";
+  };
+  for (const i of p.items) {
+    if (i.vineta) {
+      lista += `<li style="margin-bottom:4px;">${esc(i.texto)}</li>`;
+      continue;
+    }
+    cerrar();
+    html += `<p style="margin:4px 0 4px 0;"><b>${esc(i.negrita)}</b>${i.texto ? ` ${esc(i.texto)}` : ""}</p>`;
+  }
+  cerrar();
+  return html;
 }
 
 const conTexto = (t: TextoPoa) => !!(t.titulo?.trim() || t.texto?.trim());
 
 /** Un área del documento: introducciones, proyectos y banco de ideas (08.10). */
-function bloque(area: AreaDelPoa): string {
+function bloque(area: AreaDelPoa, conPrioritarios: Set<string>): string {
   const intros = area.introducciones
     .filter(conTexto)
     .map(
@@ -72,7 +89,13 @@ function bloque(area: AreaDelPoa): string {
           )
           .join("");
 
-  return `<h2 style="font-size:14pt;color:#1f4e9c;border-bottom:1px solid #9cb3d6;margin:24px 0 8px 0;">${esc(area.nombre)}</h2>${intros}${proyectos}${banco}`;
+  // 17.12: la leyenda de los prioritarios, debajo del nombre del área.
+  const leyenda = conPrioritarios.has(area.id)
+    ? `<p style="margin:0 0 2px 0;"><span style="color:#d4a017;">★</span> <b>Cuenta con proyectos prioritarios.</b></p>` +
+      `<p style="margin:0 0 8px 0;color:#666;">Consultar sus fichas en la sección inicial del documento.</p>`
+    : "";
+
+  return `<h2 style="font-size:14pt;color:#1f4e9c;border-bottom:1px solid #9cb3d6;margin:24px 0 8px 0;">${esc(area.nombre)}</h2>${leyenda}${intros}${proyectos}${banco}`;
 }
 
 /**
@@ -121,6 +144,7 @@ export async function GET(req: NextRequest) {
     .map((d) => ({ propia: d.propia, areas: [d.propia, ...d.recibidas].filter(conAlgo) }));
   if (documentos.length === 0) return NextResponse.json({ error: "No se encontró esa área." }, { status: 404 });
 
+  const conPrioritarios = await unidadesConPrioritarios();
   const fecha = new Date().toLocaleDateString("es-AR", { day: "numeric", month: "long", year: "numeric" });
   // Cada secretaría con su portada, como en pantalla; con ?todas=1, las que
   // todavía no tienen nada no salen, y cada una arranca en hoja nueva.
@@ -132,7 +156,7 @@ export async function GET(req: NextRequest) {
   <p style="font-size:13pt;font-weight:bold;margin:0;">${esc(d.propia.nombre)}</p>
   <p style="font-size:9pt;color:#666;">Municipalidad de San Miguel de Tucumán · ${total} ${total === 1 ? "proyecto" : "proyectos"} · generado el ${fecha}</p>
   <hr/>
-  ${d.areas.length === 0 ? "<p>Todavía no hay nada cargado en este POA.</p>" : d.areas.map(bloque).join("")}`;
+  ${d.areas.length === 0 ? "<p>Todavía no hay nada cargado en este POA.</p>" : d.areas.map((a) => bloque(a, conPrioritarios)).join("")}`;
   });
   const titulo = todas ? "todas las secretarías" : documentos[0].propia.nombre;
 

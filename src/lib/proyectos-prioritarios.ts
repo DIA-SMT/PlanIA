@@ -254,6 +254,22 @@ export async function fichasPrioritarias(
 }
 
 /**
+ * 17.12: las áreas que tienen al menos un proyecto prioritario cargado, para la
+ * leyenda "Cuenta con proyectos prioritarios" de la POA 2027.
+ */
+export async function unidadesConPrioritarios(): Promise<Set<string>> {
+  const sb = await getSupabaseServer();
+  const { data, error } = await sb
+    .from("proyecto_prioritario")
+    .select("unidad_id")
+    .eq("anio", ANIO_POA)
+    .in("unidad_id", await idsDeAreas())
+    .is("deleted_at", null);
+  if (error) return new Set();
+  return new Set(((data ?? []) as { unidad_id: string }[]).map((f) => f.unidad_id));
+}
+
+/**
  * 13.11: los id de las áreas de la lista, para filtrar las fichas. Las de un
  * área que se quitó de la lista quedan guardadas pero no se ven.
  */

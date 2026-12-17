@@ -62,6 +62,10 @@ export const revalidate = 0;
  * Meta anual pasa a ser el punto 2, Presupuesto el 3 y Seguimiento el 4. Lo
  * cargado en esos puntos se conserva en la base.
  *
+ * 17.12 (Planificación): "el bloque de presupuesto se elimina y el de
+ * seguimiento y evolución pasa a ser el número 3". Lo cargado de presupuesto
+ * queda en la base, sin mostrarse.
+ *
  * 05.11: "si lo abro, se ve de nuevo el editable. [...] PlanIA debería emitir
  * una vista final solamente con lo que se cargó, y lo que no se cargó poner no
  * se registran datos. [...] Agregar un botón de edición que lleve a la
@@ -98,7 +102,6 @@ export default async function FichaPrioritariaPage({
 
   const unidad = ficha.unidad_medida?.trim() ?? "";
   const conUnidad = (n: number | null, u: string = unidad) => (n === null ? "" : `${numeroArg(n)}${u ? ` ${u}` : ""}`);
-  const pesos = (n: number | null) => (n === null ? "" : `$${numeroArg(n)}`);
   const volver = `/poa-2027/prioritarios?unidad=${area.id}`;
   const aqui = `/poa-2027/prioritarios/${ficha.id}`;
 
@@ -456,20 +459,7 @@ export default async function FichaPrioritariaPage({
         </div>
       </Seccion>
 
-      <Seccion numero={3} titulo="Presupuesto" quien={quien("Director")}>
-        <Par>
-          <Dato rotulo="Presupuesto total del área">
-            {campo("presupuesto_area", ficha.presupuesto_area, { mostrar: pesos(ficha.presupuesto_area) })}
-          </Dato>
-          <Dato rotulo="Presupuesto del proyecto">
-            {campo("presupuesto_proyecto", ficha.presupuesto_proyecto, {
-              mostrar: pesos(ficha.presupuesto_proyecto),
-            })}
-          </Dato>
-        </Par>
-      </Seccion>
-
-      <Seccion numero={4} titulo="Seguimiento y evolución" quien={quien("Director")}>
+      <Seccion numero={3} titulo="Seguimiento y evolución" quien={quien("Director")}>
         <Dato rotulo="Periodicidad de seguimiento">
           <SelectorPrioritario
             id={ficha.id}

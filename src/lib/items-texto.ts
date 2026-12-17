@@ -76,7 +76,10 @@ export interface FormaTexto {
   mayuscula: "si" | "tras-rotulo";
   /** Cada renglón es un ítem, aunque no tenga viñeta. */
   renglones: boolean;
-  /** Los meses en minúscula en todo el texto ("enero a diciembre"). */
+  /**
+   * Los meses en minúscula dentro del texto y con mayúscula si abren el campo o
+   * el ítem: "Enero-marzo", "durante enero y julio" (17.12).
+   */
   meses?: boolean;
 }
 
@@ -86,15 +89,14 @@ export function formaDelCampo(campo: string, de: "ficha" | "texto" = "ficha"): F
   if (de === "texto") return ORACION;
   switch (campo) {
     case "indicador":
-      return { mayuscula: "si", renglones: true };
+      return { mayuscula: "si", renglones: true, meses: true };
     case "meta_anual":
-      return { mayuscula: "tras-rotulo", renglones: true };
-    case "periodo":
-      return { mayuscula: "tras-rotulo", renglones: false, meses: true };
+      return { mayuscula: "tras-rotulo", renglones: true, meses: true };
     case "relevancia":
+    case "periodo":
     case "hito":
     case "ancla":
-      return { mayuscula: "tras-rotulo", renglones: false };
+      return { mayuscula: "tras-rotulo", renglones: false, meses: true };
     default:
       return ORACION;
   }
@@ -182,7 +184,30 @@ export function partirEnItems(
 export function conRenglones(texto: string, forma: Pick<FormaTexto, "renglones"> = ORACION): string {
   const p = partirEnItems(texto, forma);
   if (!p) return texto;
-  return [p.intro, ...p.items.map((i) => `● ${i}`)].filter(Boolean).join("\n");
+  return [p.intro, ...p.items.map((i) => (leerSubtitulo(i) ? i : `● ${i}`))].filter(Boolean).join("\n");
+}
+
+/**
+ * Un subtítulo dentro de una lista — 17.12, Planificación: "en las metas,
+ * Proyección es un título, pero al estar entre ítems se pone el puntito. Lo
+ * mismo con Aclaración metodológica. Los subtítulos van con negrita sin ítem."
+ *
+ * Es subtítulo un renglón corto que termina en dos puntos ("Proyección:",
+ * "Aclaración metodológica sobre las metas:", "Enero, febrero y marzo:"). Un
+ * renglón largo que termina en dos puntos es una oración y sigue siendo ítem.
+ * "Proyección…" y "Aclaración…" son subtítulo aunque sigan con texto en el
+ * mismo renglón ("Aclaración metodológica: el incremento…"): en negrita la
+ * parte hasta los dos puntos, y el resto común.
+ *
+ * Devuelve la parte en negrita y lo que sigue, o null si es un ítem.
+ */
+export function leerSubtitulo(renglon: string): { titulo: string; resto: string } | null {
+  const t = renglon.trim();
+  if (t.endsWith(":") && t.length <= 60) return { titulo: t, resto: "" };
+  const m = t.match(/^((?:proyecci[oó]n|aclaraci[oó]n)[^:]{0,40}:)\s*([\s\S]*)$/iu);
+  if (m) return { titulo: m[1], resto: m[2] };
+  if (/^(?:proyecci[oó]n(?: de la meta)?|aclaraci[oó]n metodol[oó]gica)$/iu.test(t)) return { titulo: t, resto: "" };
+  return null;
 }
 
 /**
@@ -210,7 +235,25 @@ const SIEMPRE_MINUSCULA = new Set([
   "sobre", "y", "o", "e", "u", "se", "su", "sus", "este", "esta", "estos", "estas",
 ]);
 
-const MESES = /(?<!\p{L})(Enero|Febrero|Marzo|Abril|Mayo|Junio|Julio|Agosto|Septiembre|Setiembre|Octubre|Noviembre|Diciembre)(?!\p{L})/gu;
+const MESES = /(?<!\p{L})(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)(?!\p{L})/giu;
+const EMPIEZA_CON_MES = /^[\s"'«“(¿¡]*(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)(?!\p{L})/iu;
+
+/**
+ * Los meses en minúscula dentro de una oración y con mayúscula cuando la abren:
+ * al empezar el texto, un renglón o después de un punto ("Enero-marzo: …",
+ * "… durante enero y julio"). 17.12, Planificación.
+ *
+ * Un mes detrás de "número de" queda como se escribió: puede ser un nombre,
+ * como "Parque 9 de Julio" o la calle "24 de Septiembre".
+ */
+function mesesEnMinuscula(t: string): string {
+  return t.replace(MESES, (mes: string, _g: string, pos: number, todo: string) => {
+    const antes = todo.slice(Math.max(0, pos - 12), pos);
+    if (/\d\s+de\s+$/iu.test(antes)) return mes;
+    const abre = pos === 0 || /(?:^|[\n.!?])[\s"'«“(¿¡●•▪◦‣*–—-]*$/u.test(antes);
+    return abre ? mes.charAt(0).toUpperCase() + mes.slice(1).toLowerCase() : mes.toLowerCase();
+  });
+}
 
 const SIGNOS_DE_APERTURA = /^([\s"'«“(¿¡]*)/;
 
@@ -245,23 +288,46 @@ function minusculaAlEmpezar(t: string): string {
 }
 
 /**
+ * Un renglón de la lista tal como se lee. Un ítem va con viñeta y sin negrita;
+ * un subtítulo, sin viñeta y con `negrita` (y `texto` si sigue algo).
+ */
+export interface Renglon {
+  negrita: string;
+  texto: string;
+  vineta: boolean;
+}
+
+/**
  * El texto como se lee: partido en ítems y con las mayúsculas de su campo.
  * Es lo que usan la pantalla, la impresión y el Word, así salen iguales.
  *
  * La introducción (o el texto entero, si no es una lista) sigue la regla del
- * campo. Cada ítem arranca con mayúscula, como renglón de lista.
+ * campo. Cada ítem y cada subtítulo arrancan con mayúscula. Los meses, en
+ * minúscula salvo al empezar (17.12).
  *
  * No toca lo guardado. Solo cambia cómo se lee.
  */
 export function textoParaLeer(
   texto: string | null | undefined,
   forma: FormaTexto = ORACION
-): { intro: string; items: string[] } {
+): { intro: string; items: Renglon[] } {
   const limpio = texto?.trim() ?? "";
   if (!limpio) return { intro: "", items: [] };
-  const base = forma.mayuscula === "si" ? mayusculaAlEmpezar : minusculaAlEmpezar;
-  const empezar = forma.meses ? (t: string) => base(t.replace(MESES, (m) => m.toLowerCase())) : base;
+  const meses = forma.meses ? mesesEnMinuscula : (t: string) => t;
+  const regla = forma.mayuscula === "si" ? mayusculaAlEmpezar : minusculaAlEmpezar;
+  const empezar = (t: string) => {
+    const m = meses(t);
+    return EMPIEZA_CON_MES.test(m) ? mayusculaAlEmpezar(m) : regla(m);
+  };
+  const deLista = (t: string) => mayusculaAlEmpezar(meses(t));
+  const renglon = (i: string): Renglon => {
+    const sub = leerSubtitulo(i);
+    if (!sub) return { negrita: "", texto: deLista(i), vineta: true };
+    return { negrita: deLista(sub.titulo), texto: sub.resto ? meses(sub.resto) : "", vineta: false };
+  };
   const p = partirEnItems(limpio, forma);
   if (!p) return { intro: empezar(limpio), items: [] };
-  return { intro: p.intro ? empezar(p.intro) : "", items: p.items.map(mayusculaAlEmpezar) };
+  // Una introducción corta con dos puntos es un subtítulo más ("Proyección:").
+  if (p.intro && leerSubtitulo(p.intro)) return { intro: "", items: [p.intro, ...p.items].map(renglon) };
+  return { intro: p.intro ? empezar(p.intro) : "", items: p.items.map(renglon) };
 }
