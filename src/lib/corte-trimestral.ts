@@ -26,6 +26,7 @@
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   hoyLocal,
+  periodoVigente,
   calcularPorcentajeMeta,
   avanceMetaEnPlazo,
   avanceAgregado,
@@ -253,14 +254,20 @@ export async function calcularFotoCorte(
   const sb = getSupabaseAdmin();
   const fechaCorte = fechaCorteEntrada ?? hoyLocal();
 
-  // ---- Período activo ----
-  const { data: periodo, error: ePeriodo } = await sb
+  // ---- El período de la fecha del corte ----
+  // 18.12: el que contiene la fecha del corte, y no el marcado como activo: el
+  // corte de marzo de 2027 es de la POA 2027 aunque nadie toque la marca. El
+  // del cuarto trimestre de 2026 (31.12) sigue siendo de 2026.
+  const { data: periodos, error: ePeriodo } = await sb
     .from("periodo")
-    .select("id, nombre")
-    .eq("activo", true)
-    .single();
+    .select("id, nombre, fecha_inicio, fecha_fin, activo")
+    .order("anio");
+  const periodo = periodoVigente(
+    (periodos ?? []) as { id: string; nombre: string; fecha_inicio: string; fecha_fin: string; activo: boolean }[],
+    fechaCorte
+  );
   if (ePeriodo || !periodo) throw ePeriodo ?? new Error("No hay período activo");
-  const periodoId = (periodo as { id: string }).id;
+  const periodoId = periodo.id;
 
   // ---- Datos, todos con el cliente admin y paginados ----
   const [unidades, proyectos, metas, indicadores] = await Promise.all([

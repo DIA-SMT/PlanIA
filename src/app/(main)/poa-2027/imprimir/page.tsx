@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getPerfilActual, getScopeUnidades } from "@/lib/auth";
+import { getPerfilActual, getScopeUnidades, requirePoa2027 } from "@/lib/auth";
 import { getPoaDelArea, ANIO_POA, type AreaDelPoa } from "@/lib/poa-2027";
 import { getUnidades } from "@/lib/queries";
 import { fichasPrioritarias, unidadesConPrioritarios } from "@/lib/proyectos-prioritarios";
@@ -28,6 +28,7 @@ export default async function ImprimirPoaPage({
 }: {
   searchParams: Promise<{ secretaria?: string; area?: string }>;
 }) {
+  await requirePoa2027(); // 18.12: solo para quien ve todo
   const perfil = await getPerfilActual();
   if (!perfil) redirect("/login");
   const params = await searchParams;

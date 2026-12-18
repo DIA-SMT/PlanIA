@@ -54,6 +54,7 @@ export function Topbar({
   producto = PLANIA,
   items = navItems,
   sinPrioritarios = false,
+  sinPoa2027 = false,
 }: {
   perfilNombre: string | null;
   rol: RolUsuario | null;
@@ -79,11 +80,16 @@ export function Topbar({
   items?: NavItem[];
   /** 03.11: un director sin proyectos prioritarios no ve esa sección (ver Sidebar). */
   sinPrioritarios?: boolean;
+  /** 18.12: ver Sidebar. */
+  sinPoa2027?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const visibles = items.filter(
-    (i) => (!i.roles || (rol && i.roles.includes(rol))) && !(sinPrioritarios && i.href === "/prioritarios")
+    (i) =>
+      (!i.roles || (rol && i.roles.includes(rol))) &&
+      !(sinPrioritarios && i.href === "/prioritarios") &&
+      !(sinPoa2027 && i.href === "/poa-2027")
   );
 
   const logout = async () => {

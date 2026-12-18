@@ -1,5 +1,6 @@
 import {
   getPeriodoActivo,
+  getPeriodos,
   getProyectos,
   getUnidades,
   getIndicadoresAvance,
@@ -25,6 +26,7 @@ import { PoaTree, type PoaIndicador, type PoaMeta, type PoaProyecto } from "@/co
 import { getEstadoPlanRectorPorProyecto } from "@/lib/plan-rector";
 import { NuevoProyectoForm } from "@/components/poa/nuevo-proyecto-form";
 import { Suspense } from "react";
+import { PeriodoSelector } from "@/components/dashboard/periodo-selector";
 
 export const revalidate = 0;
 
@@ -37,12 +39,13 @@ export default async function ProyectosPage({ searchParams }: Props) {
   // 15.08: todo lo que depende del período sale junto, en vez de encadenar
   // proyectos → metas → perfil.
   const periodo = await getPeriodoActivo();
-  const [proyectos, unidades, indicadores, todasMetas, perfil] = await Promise.all([
+  const [proyectos, unidades, indicadores, todasMetas, perfil, periodos] = await Promise.all([
     getProyectos(periodo.id),
     getUnidades(),
     getIndicadoresAvance(periodo.id),
     getMetasDelPeriodo(periodo.id),
     getPerfilActual(),
+    getPeriodos(),
   ]);
 
   // Perfil + scope para saber si el usuario puede cargar avances
@@ -245,7 +248,16 @@ export default async function ProyectosPage({ searchParams }: Props) {
     <div className="space-y-6 max-w-6xl">
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">POA Operativo</h1>
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-2xl font-bold text-foreground">POA Operativo</h1>
+            {/* 18.12: "agregarse el filtro del año directamente dentro de la
+                herramienta proyectos". Es el mismo año del Panel. */}
+            {periodos.length > 1 && (
+              <Suspense>
+                <PeriodoSelector anios={periodos.map((p) => p.anio)} elegido={periodo.anio} />
+              </Suspense>
+            )}
+          </div>
           <p className="text-sm text-muted mt-1">
             {periodo.nombre} — {proyectosFiltrados.length} de {proyectos.length} proyectos · {indicadores.length} indicadores
           </p>

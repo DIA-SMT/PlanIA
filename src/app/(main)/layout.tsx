@@ -8,7 +8,7 @@ import { getUnidades } from "@/lib/queries";
 import { VerComo } from "@/components/layout/ver-como";
 import { getAlertasDelUsuario, getIndicadoresPorVencer } from "@/lib/queries";
 import { getAreaPrioritarios } from "@/lib/proyectos-prioritarios";
-import { unidadesDelPerfil } from "@/lib/utils";
+import { unidadesDelPerfil, perfilVeTodo } from "@/lib/utils";
 
 export default async function MainLayout({ children }: { children: React.ReactNode }) {
   await requireSesion();
@@ -55,12 +55,13 @@ export default async function MainLayout({ children }: { children: React.ReactNo
 
   return (
     <div className="flex h-full">
-      <Sidebar rol={perfil?.rol ?? null} sinPrioritarios={sinPrioritarios} />
+      <Sidebar rol={perfil?.rol ?? null} sinPrioritarios={sinPrioritarios} sinPoa2027={!perfilVeTodo(perfil)} />
       <div className="flex-1 flex flex-col min-w-0 h-full">
         <Topbar
           perfilNombre={perfil?.nombre ?? perfil?.email ?? null}
           rol={perfil?.rol ?? null}
           sinPrioritarios={sinPrioritarios}
+          sinPoa2027={!perfilVeTodo(perfil)}
           alertas={alertas}
           porVencer={porVencer}
           verComo={

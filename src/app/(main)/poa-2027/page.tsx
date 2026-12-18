@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getPerfilActual } from "@/lib/auth";
+import { getPerfilActual, requirePoa2027 } from "@/lib/auth";
 import {
   getPoaDelArea,
   getObservaciones,
@@ -30,6 +30,7 @@ export const revalidate = 0;
  * observaciones cuelgan de la ficha que observan.
  */
 export default async function Poa2027Page() {
+  await requirePoa2027(); // 18.12: solo para quien ve todo
   const perfil = await getPerfilActual();
 
   const puedeCargar =

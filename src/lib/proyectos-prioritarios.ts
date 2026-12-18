@@ -208,14 +208,33 @@ export async function getProyectosPrioritariosIds(): Promise<Set<string>> {
   const sb = await getSupabaseServer();
   const { data, error } = await sb
     .from("proyecto_prioritario")
-    .select("proyecto_id")
+    .select("unidad_id, nombre, proyecto_id")
     .eq("anio", ANIO_POA)
     .in("unidad_id", await idsDeAreas())
-    .not("proyecto_id", "is", null)
     .is("deleted_at", null);
   if (error) return new Set();
-  return new Set(((data ?? []) as { proyecto_id: string }[]).map((f) => f.proyecto_id));
+  const filas = (data ?? []) as { unidad_id: string; nombre: string; proyecto_id: string | null }[];
+  const ids = new Set(filas.flatMap((f) => (f.proyecto_id ? [f.proyecto_id] : [])));
+
+  // 18.12: los proyectos 2027 que salieron de las fichas de la POA 2027 (ver
+  // supabase/import/500_traspaso_poa_2027.ts). Son prioritarios con la misma
+  // regla que las fichas (fichasPrioritarias): vienen del proyecto 2026 al que
+  // está vinculado el prioritario, o en la misma área se llaman igual.
+  const nombres = new Set(filas.map((f) => `${f.unidad_id}|${normalizarBusqueda(f.nombre)}`));
+  const { data: nuevos } = await sb
+    .from("proyecto")
+    .select("id, unidad_id, nombre, metadata")
+    .eq("metadata->>import_source", ORIGEN_TRASPASO_2027)
+    .is("deleted_at", null);
+  for (const p of (nuevos ?? []) as { id: string; unidad_id: string; nombre: string; metadata: { proyecto_origen_id?: string } | null }[]) {
+    const origen = p.metadata?.proyecto_origen_id;
+    if ((origen && ids.has(origen)) || nombres.has(`${p.unidad_id}|${normalizarBusqueda(p.nombre)}`)) ids.add(p.id);
+  }
+  return ids;
 }
+
+/** 18.12: la marca de los proyectos 2027 traspasados desde las fichas de la POA 2027. */
+export const ORIGEN_TRASPASO_2027 = "poa_2027_fichas";
 
 /**
  * 30.11: "los proyectos de la POA 2027 que además son prioritarios: nos
@@ -304,10 +323,14 @@ export async function getTodosLosPrioritarios(): Promise<
     .map((f) => ({ ...f, unidad_nombre: nombre.get(f.unidad_id) ?? "—" }));
 }
 
-/** Los proyectos del POA vigente (2026) del área, para elegir a cuál corresponde la ficha. */
+/**
+ * Los proyectos de la POA 2026 del área, para elegir a cuál corresponde la ficha.
+ * 18.12: por año (el anterior al de la POA de los prioritarios) y no por la
+ * marca de activo, que deja de servir cuando entra 2027.
+ */
 export async function getProyectosDelArea(unidadId: string): Promise<{ id: string; nombre: string }[]> {
   const sb = await getSupabaseServer();
-  const { data: per } = await sb.from("periodo").select("id").eq("activo", true).maybeSingle();
+  const { data: per } = await sb.from("periodo").select("id").eq("anio", ANIO_POA - 1).maybeSingle();
   if (!per) return [];
   const { data } = await sb
     .from("proyecto")

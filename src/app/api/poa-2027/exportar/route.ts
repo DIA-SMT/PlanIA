@@ -115,6 +115,8 @@ function bloque(area: AreaDelPoa, conPrioritarios: Set<string>): string {
 export async function GET(req: NextRequest) {
   const perfil = await getPerfilActual();
   if (!perfil) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+  // 18.12: la POA 2027 queda para quien ve todo (ver puedeVerPoa2027).
+  if (!perfilVeTodo(perfil)) return NextResponse.json({ error: "Sin permiso" }, { status: 403 });
 
   // 16.12: quien ve todo (Planificación, la intendenta, acceso_global) puede
   // bajar la de cualquier área, o todas las secretarías juntas con ?todas=1.

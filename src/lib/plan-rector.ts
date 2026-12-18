@@ -20,6 +20,7 @@
 // mapearlas.
 import { cache } from "react";
 import { getSupabaseServer } from "@/lib/supabase/server";
+import { getPeriodoActivo } from "@/lib/queries";
 import {
   rotuloCorto,
   avancePlanRector,
@@ -91,11 +92,8 @@ async function avanceDeProyectosImputados(
   const ids = [...new Set(proyectoIds)];
   if (ids.length === 0) return salida;
 
-  const { data: periodo } = await supabase
-    .from("periodo")
-    .select("id")
-    .eq("activo", true)
-    .maybeSingle();
+  // 18.12: el período del año elegido.
+  const periodo = await getPeriodoActivo().catch(() => null);
   if (!periodo) return salida;
 
   const { data: pys } = await supabase
@@ -373,7 +371,7 @@ export async function getPropuestasPendientes(): Promise<{
   const yaConfirmado = new Set(vinculos.filter((v) => v.estado === "confirmado").map((v) => v.proyecto_id));
   const propuestos = vinculos.filter((v) => v.estado === "propuesto" && !yaConfirmado.has(v.proyecto_id));
 
-  const { data: per } = await sb.from("periodo").select("id").eq("activo", true).maybeSingle();
+  const per = await getPeriodoActivo().catch(() => null);
   if (!per) return { porEje: [], total: 0, sinPropuesta: 0 };
 
   const { data: pys } = await sb

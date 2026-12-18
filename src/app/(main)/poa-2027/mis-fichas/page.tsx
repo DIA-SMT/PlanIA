@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getPerfilActual, puedeCargarArea } from "@/lib/auth";
+import { getPerfilActual, puedeCargarArea, requirePoa2027 } from "@/lib/auth";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { getMisFichas, getTextosPoa, ANIO_POA } from "@/lib/poa-2027";
 import { CampoEditable } from "@/components/poa2027/campo-editable";
@@ -43,6 +43,7 @@ export default async function EditarMiPoaPage({
 }: {
   searchParams: Promise<{ unidad?: string }>;
 }) {
+  await requirePoa2027(); // 18.12: solo para quien ve todo
   const perfil = await getPerfilActual();
   if (!perfil) redirect("/login");
   const params = await searchParams;
