@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { getSupabaseServer } from "@/lib/supabase/server";
+import { getPeriodoActivo } from "@/lib/queries";
 // La carga de indicadores por chat delega en el Server Action de la pantalla:
 // un solo camino de escritura, con historial y propagación a la meta. (24.08)
 import { actualizarIndicador as actualizarIndicadorAction } from "@/lib/actions";
@@ -644,14 +645,9 @@ export async function cancelarPropuesta(params: { propuesta_id: string }) {
 }
 
 // Helper
+// 18.12: el del año elegido, igual que el resto de la aplicación.
 async function getPeriodoActivoId(): Promise<string> {
-  const supabase = await getSupabaseServer();
-  const { data } = await supabase
-    .from("periodo")
-    .select("id")
-    .eq("activo", true)
-    .single();
-  return (data as any).id;
+  return (await getPeriodoActivo()).id;
 }
 
 // =============================================================

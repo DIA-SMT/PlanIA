@@ -1,6 +1,8 @@
 import { cache } from "react";
+import { cookies } from "next/headers";
 import { getSupabaseServer } from "./supabase/server";
-import { avanceIndicador, indicadorCumplido } from "./utils";
+import { avanceIndicador, indicadorCumplido, periodoVigente } from "./utils";
+import { COOKIE_ANIO } from "./anio";
 import type { Periodo, UnidadOrganizacional, Proyecto, Meta, Hito, Avance, Indicador, IndicadorHistorial, Alerta, AlertaConLectura, IndicadorPorVencer } from "@/types/database";
 
 export function sumarDias(fechaIso: string, dias: number): string {
@@ -122,15 +124,28 @@ async function traerPaginado<T>(
 // entre usuarios, así que la RLS sigue mandando). Sirve porque el layout y la
 // página piden lo mismo, y algunas pantallas piden el período dos veces.
 
+/**
+ * El período con el que trabaja la aplicación — 18.12, Planificación.
+ *
+ * "Al aplicar el filtro 2027 en el panel ejecutivo, todas las herramientas se
+ * modifiquen y muestren la información de 2027, entre ellas los proyectos.
+ * [...] Tiene que salir primero, de forma predeterminada, la información de
+ * 2027 a partir del 01.01.2027."
+ *
+ * Es el año que la persona eligió en el Panel o en Proyectos (la cookie
+ * COOKIE_ANIO, que dura lo que la sesión del navegador). Sin elegir, el
+ * período en curso según la fecha (periodoVigente). Hasta el 18.12 era el
+ * marcado como `activo`, que había que cambiar a mano el 1 de enero.
+ *
+ * Todo lo que lee proyectos, metas e indicadores pasa por acá: Panel,
+ * Proyectos, Avance por Dirección, Plan Rector, Reportes, Indicadores, la TV.
+ */
 export const getPeriodoActivo = cache(async function getPeriodoActivo(): Promise<Periodo> {
-  const supabase = await getSupabaseServer();
-  const { data, error } = await supabase
-    .from("periodo")
-    .select("*")
-    .eq("activo", true)
-    .single();
-  if (error) throw error;
-  return data as Periodo;
+  const periodos = await getPeriodos();
+  const pedido = Number((await cookies()).get(COOKIE_ANIO)?.value);
+  const elegido = periodos.find((p) => p.anio === pedido) ?? periodoVigente(periodos);
+  if (!elegido) throw new Error("No hay ningún período cargado.");
+  return elegido;
 });
 
 /** 30.11: todos los períodos cargados, para elegir el año del Panel. */

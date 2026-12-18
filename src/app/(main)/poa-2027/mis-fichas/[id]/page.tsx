@@ -1,4 +1,4 @@
-import { getPerfilActual } from "@/lib/auth";
+import { getPerfilActual, requirePoa2027 } from "@/lib/auth";
 import { unidadesDelPerfil } from "@/lib/utils";
 import { getSupabaseServer } from "@/lib/supabase/server";
 import { BackButton } from "@/components/layout/back-button";
@@ -13,6 +13,7 @@ export default async function EditarFichaPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requirePoa2027(); // 18.12: solo para quien ve todo
   const { id } = await params;
   const perfil = await getPerfilActual();
   if (!perfil) redirect("/login");

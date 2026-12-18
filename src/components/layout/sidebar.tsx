@@ -92,6 +92,7 @@ const navItems: NavItem[] = [
 export function Sidebar({
   rol,
   sinPrioritarios = false,
+  sinPoa2027 = false,
 }: {
   rol: RolUsuario | null;
   /**
@@ -100,10 +101,15 @@ export function Sidebar({
    * dirección tiene asignados proyectos prioritarios". Lo decide el layout.
    */
   sinPrioritarios?: boolean;
+  /** 18.12: la POA 2027 ya está lista; solo la ve quien ve todo (ver puedeVerPoa2027). */
+  sinPoa2027?: boolean;
 }) {
   const pathname = usePathname();
   const visibles = navItems.filter(
-    (i) => (!i.roles || (rol && i.roles.includes(rol))) && !(sinPrioritarios && i.href === "/prioritarios")
+    (i) =>
+      (!i.roles || (rol && i.roles.includes(rol))) &&
+      !(sinPrioritarios && i.href === "/prioritarios") &&
+      !(sinPoa2027 && i.href === "/poa-2027")
   );
 
   return (

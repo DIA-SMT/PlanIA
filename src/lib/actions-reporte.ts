@@ -9,6 +9,7 @@
  */
 import { revalidatePath } from "next/cache";
 import { getSupabaseServer } from "./supabase/server";
+import { getPeriodoActivo } from "./queries";
 import { getPerfilActual } from "./auth";
 
 type Resultado = { success: boolean; error?: string };
@@ -88,9 +89,10 @@ export async function guardarAnalisisReporte(input: {
   }
 
   const sb = await getSupabaseServer();
-  const { data: periodo } = await sb.from("periodo").select("id").eq("activo", true).single();
+  // 18.12: el período del año elegido (getPeriodoActivo), no el marcado como activo.
+  const periodo = await getPeriodoActivo().catch(() => null);
   if (!periodo) return { success: false, error: "No hay período activo" };
-  const periodoId = (periodo as { id: string }).id;
+  const periodoId = periodo.id;
 
   // Guardar NO despublica. Antes, "Guardar borrador" sobre un análisis ya
   // publicado lo bajaba a borrador y avisaba "Borrador guardado": el bloque 3

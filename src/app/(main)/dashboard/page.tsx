@@ -10,8 +10,6 @@ import { KpiCard } from "@/components/ui/kpi-card";
 import { GaugeCumplimiento } from "@/components/ui/gauge-cumplimiento";
 import { MedidaSelector } from "@/components/dashboard/medida-selector";
 import { PeriodoSelector } from "@/components/dashboard/periodo-selector";
-import { ANIO_POA, getVistaPreviaPoa, type AreaVistaPrevia } from "@/lib/poa-2027";
-import { VistaPreviaPoa } from "@/components/dashboard/vista-previa-poa";
 import { EstadoProyectos } from "@/components/dashboard/estado-proyectos";
 import { ProyectoCard } from "@/components/dashboard/proyecto-card";
 import { FilterBar } from "@/components/dashboard/filter-bar";
@@ -44,8 +42,6 @@ interface Props {
     scope?: string;
     /** Qué mide el velocímetro (01.10). Ver MEDIDAS_PANEL en utils. */
     medida?: string;
-    /** 30.11: el año del Panel. Sin parámetro, el del período activo. */
-    anio?: string;
   }>;
 }
 
@@ -61,15 +57,13 @@ export default async function DashboardPage({ searchParams }: Props) {
   ]);
 
   // 30.11: "un desplegable que diga 2026, 2027 para cambiar la vista del
-  // panel". Los años son los de los períodos cargados, más el de la POA que se
-  // está formulando: 2027 figura aunque su período todavía no exista, y el
-  // Panel lo muestra entero en cuanto se cargue.
-  const anios = [...new Set([...periodos.map((p) => p.anio), ANIO_POA])].sort((a, b) => a - b);
-  const anioPedido = Number(params.anio) || periodoActivo.anio;
-  const periodo = periodos.find((p) => p.anio === anioPedido) ?? (anioPedido === periodoActivo.anio ? periodoActivo : null);
+  // panel". 18.12: el año elegido vale para toda la aplicación (ver
+  // getPeriodoActivo), y la vista previa del armado de la POA 2027 se fue: "el
+  // armado de la poa 2027 ya está finalizado", y 2027 se ve como 2026.
+  const periodo = periodoActivo;
   const selectorAnio = (
     <Suspense>
-      <PeriodoSelector anios={anios} elegido={anioPedido} activo={periodoActivo.anio} />
+      <PeriodoSelector anios={periodos.map((p) => p.anio)} elegido={periodo.anio} />
     </Suspense>
   );
   // Quien ve todo puede elegir el ámbito libremente. El resto (secretario/
@@ -130,69 +124,6 @@ export default async function DashboardPage({ searchParams }: Props) {
     </div>
   );
 
-  if (!periodo) {
-    // 09.12: la POA que se está formulando no tiene período todavía, pero se
-    // ve cómo viene su armado, con el mismo ámbito que el resto del Panel.
-    let vistaPrevia: AreaVistaPrevia[] | null = null;
-    if (anioPedido === ANIO_POA) {
-      try {
-        vistaPrevia = await getVistaPreviaPoa();
-      } catch (e) {
-        console.error("No se pudo armar la vista previa de la POA:", e);
-      }
-    }
-    if (vistaPrevia) {
-      const enAmbito = scopeUnidadIds ? vistaPrevia.filter((a) => scopeUnidadIds.has(a.id)) : vistaPrevia;
-      const porId = new Map(vistaPrevia.map((a) => [a.id, a]));
-      const hrefDe = (id: string) => `/dashboard?scope=${id}&anio=${anioPedido}`;
-      const nombreDe = (id: string) => {
-        const u = unidades.find((x) => x.id === id);
-        return u ? u.nombre_corto ?? u.nombre : porId.get(id)?.nombre ?? "";
-      };
-      // Sin ámbito, una fila por secretaría (o por área a cargo, si son varias),
-      // con todo lo que cuelga de ella. Con ámbito, una fila por área.
-      const raices = scopeId ? null : mias.length > 1 ? mias : secretarias.map((s) => s.id);
-      const grupos = raices
-        ? raices
-            .map((id) => {
-              const ids = new Set(descendientes(id));
-              return {
-                id,
-                nombre: nombreDe(id),
-                areas: vistaPrevia!.filter((a) => ids.has(a.id)),
-                href: esGlobal || mias.length > 1 ? hrefDe(id) : null,
-              };
-            })
-            .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
-        : enAmbito
-            .map((a) => ({ id: a.id, nombre: a.nombre, areas: [a], href: a.id === scopeId ? null : hrefDe(a.id) }))
-            .sort((a, b) => (porId.get(a.id)!.nivel - porId.get(b.id)!.nivel) || a.nombre.localeCompare(b.nombre, "es"));
-      return (
-        <div className="space-y-8 max-w-7xl">
-          {encabezado}
-          <VistaPreviaPoa
-            anio={anioPedido}
-            areas={enAmbito}
-            grupos={grupos}
-            tituloGrupos={raices ? (mias.length > 1 ? "Por área a cargo" : "Por secretaría") : "Por área"}
-            selectorAnio={selectorAnio}
-          />
-        </div>
-      );
-    }
-    return (
-      <div className="space-y-8 max-w-7xl">
-        <div className="flex items-end justify-between gap-4">
-          <h1 className="text-2xl font-bold text-foreground">Panel Ejecutivo</h1>
-          {selectorAnio}
-        </div>
-        <EmptyState
-          title={`El período ${anioPedido} todavía no está cargado`}
-          description={`El Panel de ${anioPedido} se arma con los proyectos y los avances de ese año. Mientras tanto, la POA ${anioPedido} se sigue formulando en la sección POA ${ANIO_POA}.`}
-        />
-      </div>
-    );
-  }
   const [resumen, indicadores, prioritarios] = await Promise.all([
     getResumenDashboard(periodo.id),
     getIndicadoresAvance(periodo.id),
@@ -326,7 +257,6 @@ export default async function DashboardPage({ searchParams }: Props) {
     const sp = new URLSearchParams();
     sp.set("scope", unidadId);
     if (estadoParam) sp.set("estado", estadoParam);
-    if (params.anio) sp.set("anio", params.anio);
     return `/dashboard?${sp.toString()}`;
   };
 

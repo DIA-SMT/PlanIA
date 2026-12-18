@@ -892,3 +892,19 @@ export function formatCuil(cuil: string | null | undefined): string {
   if (!cuil) return "—";
   return /^\d{11}$/.test(cuil) ? `${cuil.slice(0, 2)}-${cuil.slice(2, 10)}-${cuil.slice(10)}` : cuil;
 }
+
+/** 18.12: ver getPeriodoActivo en queries.ts. */
+/**
+ * El período en curso a la fecha: el que contiene el día (en Tucumán). Si
+ * ninguno lo contiene, el marcado como activo, y si no, el último.
+ */
+export function periodoVigente<T extends { fecha_inicio: string; fecha_fin: string; activo: boolean }>(
+  periodos: T[],
+  fecha: string = hoyLocal()
+): T | undefined {
+  return (
+    periodos.find((p) => p.fecha_inicio <= fecha && fecha <= p.fecha_fin) ??
+    periodos.find((p) => p.activo) ??
+    periodos[periodos.length - 1]
+  );
+}

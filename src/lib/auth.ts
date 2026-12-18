@@ -2,7 +2,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { getSupabaseServer } from "./supabase/server";
 import type { PerfilUsuario, RolUsuario } from "@/types/database";
-import { unidadesDelPerfil } from "./utils";
+import { unidadesDelPerfil, perfilVeTodo } from "./utils";
 
 /**
  * La unidad y lo que cuelga de ella, de cada área a cargo del perfil — 27.11:
@@ -227,4 +227,19 @@ export async function requireValidacionSobreUnidad(unidadId: string): Promise<Pe
     return perfil;
   }
   throw new Error("Permisos insuficientes para validar avances de esta unidad");
+}
+
+/**
+ * 18.12, Planificación: "al ya estar lista la poa 2027, la herramienta 'poa
+ * 2027' debe quedar oculta a los usuarios de directores/subsecretarios/
+ * secretarios". Queda para quien ve todo (Planificación, la intendenta,
+ * acceso_global). Las fichas de proyectos prioritarios (/poa-2027/prioritarios)
+ * no son parte: se siguen viendo desde Proyectos prioritarios.
+ */
+export async function puedeVerPoa2027(): Promise<boolean> {
+  return perfilVeTodo(await getPerfilActual());
+}
+
+export async function requirePoa2027(): Promise<void> {
+  if (!(await puedeVerPoa2027())) redirect("/dashboard");
 }

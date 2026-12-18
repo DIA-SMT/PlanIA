@@ -3,6 +3,7 @@
 import { supabase } from "./supabase";
 import { revalidatePath } from "next/cache";
 import { getSupabaseServer } from "./supabase/server";
+import { getPeriodoActivo } from "./queries";
 import { requireValidacionSobreUnidad, requireRol, getPerfilActual, getScopeUnidades } from "./auth";
 import {
   textoEsVacio,
@@ -1070,7 +1071,8 @@ export async function crearProyecto(input: {
   if (!unidadId) return { success: false, error: "Falta el área del proyecto" };
 
   const sb = await getSupabaseServer();
-  const { data: periodo } = await sb.from("periodo").select("id").eq("activo", true).single();
+  // 18.12: el período del año elegido (getPeriodoActivo), no el marcado como activo.
+  const periodo = await getPeriodoActivo().catch(() => null);
   if (!periodo) return { success: false, error: "No hay período activo" };
 
   const { data, error } = await sb
